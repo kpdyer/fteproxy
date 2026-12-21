@@ -183,6 +183,26 @@ class TestClientServerExamples:
 class TestFileTransferExample:
     """Test the file transfer example."""
 
+    def test_reject_bad_transfers(self, tmp_path):
+        from examples.programmatic.file_transfer import save_received_file
+
+        destination = tmp_path / "received"
+        destination.mkdir()
+        checksum = "ba7816bf8f01cfea"  # First 16 hex digits of SHA-256 of b'abc'.
+        for name, size, digest in [
+            ("short", 4, checksum),
+            ("corrupt", 3, "0" * 16),
+            ("../outside", 3, checksum),
+        ]:
+            assert save_received_file(destination, name, size, digest, b"abc") == (False, None)
+        assert not list(destination.iterdir())
+        assert not (tmp_path / "outside").exists()
+
+        existing = destination / "existing"
+        existing.write_bytes(b"original")
+        assert save_received_file(destination, "existing", 3, checksum, b"abc") == (False, None)
+        assert existing.read_bytes() == b"original"
+
     def test_file_transfer(self):
         """Test programmatic/file_transfer.py"""
         script = os.path.join(EXAMPLES_DIR, 'programmatic', 'file_transfer.py')
