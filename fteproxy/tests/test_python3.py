@@ -236,8 +236,6 @@ class TestWrapSocket:
         prev_mode = fteproxy.conf.getValue('runtime.fteproxy.record_layer.mode')
         fteproxy.conf.setValue('runtime.fteproxy.record_layer.mode', mode)
         try:
-            fteproxy.conf.setValue('runtime.mode', 'client')
-            fteproxy.defs.load_definitions()
             up = fteproxy.conf.getValue('runtime.state.upstream_language')
             down = fteproxy.conf.getValue('runtime.state.downstream_language')
             up_rx = fteproxy.defs.getRegex(up)
