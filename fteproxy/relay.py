@@ -98,10 +98,13 @@ class listener(threading.Thread):
 
         self._running = True
         while self._running:
+            conn = new_stream = None
             try:
-                conn, addr = self._sock.accept()
+                conn, _ = self._sock.accept()
 
                 new_stream = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                timeout = fteproxy.conf.getValue('runtime.fteproxy.relay.socket_timeout')
+                new_stream.settimeout(timeout)
                 new_stream.connect((self._remote_ip, self._remote_port))
 
                 # Disable Nagle's algorithm on both hops. fteproxy is an
@@ -114,15 +117,14 @@ class listener(threading.Thread):
                 conn = self.onNewIncomingConnection(conn)
                 new_stream = self.onNewOutgoingConnection(new_stream)
 
-                conn.settimeout(
-                    fteproxy.conf.getValue('runtime.fteproxy.relay.socket_timeout'))
-                new_stream.settimeout(
-                    fteproxy.conf.getValue('runtime.fteproxy.relay.socket_timeout'))
+                conn.settimeout(timeout)
 
                 w1 = worker(conn, new_stream)
                 w2 = worker(new_stream, conn)
                 w1.start()
                 w2.start()
+                # Both workers now own the sockets.
+                conn = new_stream = None
             except socket.timeout:
                 continue
             except socket.error as e:
@@ -131,7 +133,12 @@ class listener(threading.Thread):
             except Exception as e:
                 fteproxy.warn('exception in fteproxy.listener: ' + str(e))
                 break
-            
+            finally:
+                if conn is not None:
+                    fteproxy.network_io.close_socket(conn)
+                if new_stream is not None:
+                    fteproxy.network_io.close_socket(new_stream)
+
     def stop(self):
         """Terminate the thread and stop listening on ``local_ip:local_port``.
         """
