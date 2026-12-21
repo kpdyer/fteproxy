@@ -22,12 +22,6 @@ import fteproxy.record_layer
 FORMAT = 'manual-http-request'
 
 
-@pytest.fixture(autouse=True)
-def _defs():
-    fteproxy.conf.setValue('runtime.mode', 'client')
-    fteproxy.defs.load_definitions()
-
-
 def _regex_length():
     return (fteproxy.defs.getRegex(FORMAT), fteproxy.defs.getLength(FORMAT))
 
