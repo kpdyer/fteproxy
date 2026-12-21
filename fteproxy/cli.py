@@ -198,7 +198,6 @@ def get_args():
         def __call__(self, parser, namespace, values, options_string):
             args_to_conf = {
                 "--quiet":              "runtime.loglevel",
-                "--mode":               "runtime.mode",
                 "--client_ip":          "runtime.client.ip",
                 "--client_port":        "runtime.client.port",
                 "--server_ip":          "runtime.server.ip",
@@ -234,7 +233,7 @@ def get_args():
                                      formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument('--version', action='version', version=FTEPROXY_VERSION,
                         help='Output the version of fteproxy, then quit.')
-    parser.add_argument('--mode', action=setConfValue, default='client',
+    parser.add_argument('--mode', default='client',
                         metavar='(client|server)',
                         choices=['client', 'server'],
                         help='Relay mode: client or server')
@@ -302,13 +301,8 @@ def get_args():
                              '(64 hex characters). Use instead of --key to keep '
                              'the key out of shell history and process listings.')
     args = parser.parse_args(sys.argv[1:])
-
-    if args.stop and not args.mode:
-        parser.error('--mode keyword is required with --stop')
-
-    if not args.mode:  # set client mode in conf if not set
-        fteproxy.conf.setValue('runtime.mode', 'client')
-
+    # argparse skips custom actions when it uses a default.
+    fteproxy.conf.setValue('runtime.mode', args.mode)
     return args
 
 
