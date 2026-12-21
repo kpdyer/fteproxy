@@ -7,6 +7,7 @@ Integration tests for the FTE relay (client/server communication).
 import time
 import socket
 import random
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -48,6 +49,32 @@ def relay_setup():
     # Cleanup
     server.stop()
     client.stop()
+
+
+@pytest.mark.parametrize("error", [ConnectionRefusedError, socket.timeout])
+def test_upstream_connect_failure(monkeypatch, error):
+    """Release both sockets promptly when the upstream connection fails."""
+    relay = fteproxy.relay.listener(LOCAL_INTERFACE, 0, LOCAL_INTERFACE, 9000)
+    relay._instantiateSocket = Mock()
+    relay._sock = Mock()
+    client, peer = socket.socketpair()
+    upstream = Mock()
+    relay._sock.accept.return_value = client, None
+
+    def fail_connect(address):
+        relay.stop()
+        raise error
+
+    upstream.connect.side_effect = fail_connect
+    monkeypatch.setattr(socket, 'socket', Mock(return_value=upstream))
+    with client, peer:
+        peer.setblocking(False)
+        relay.run()
+        assert peer.recv(1) == b''
+        timeout = fteproxy.conf.getValue('runtime.fteproxy.relay.socket_timeout')
+        upstream.assert_has_calls([
+            call.settimeout(timeout), call.connect((LOCAL_INTERFACE, 9000)), call.close()
+        ])
 
 
 class TestRelay:
