@@ -23,8 +23,6 @@ STEP = 64
 @pytest.fixture
 def record_layer_pairs():
     """Create encoder/decoder pairs for all defined languages."""
-    fteproxy.conf.setValue('runtime.mode', 'client')
-    
     key = fteproxy.conf.getValue('runtime.fteproxy.encrypter.key')
     pairs = []
     definitions = fteproxy.defs.load_definitions()
@@ -167,7 +165,6 @@ class TestHybridRecordLayer:
     """The hybrid framing: a formatted header covertext + a raw authenticated body."""
 
     def _pair(self, language='manual-http-request'):
-        fteproxy.conf.setValue('runtime.mode', 'client')
         key = fteproxy.conf.getValue('runtime.fteproxy.encrypter.key')
         pattern = fteproxy.defs.getRegex(language)
         length = fteproxy.defs.getLength(language)
@@ -277,7 +274,6 @@ class TestFormatModeRecordLayer:
     """'format' mode: one sealed covertext per record, stamped with its position."""
 
     def _pair(self, language='manual-http-request'):
-        fteproxy.conf.setValue('runtime.mode', 'client')
         key = fteproxy.conf.getValue('runtime.fteproxy.encrypter.key')
         cipher = fteproxy._make_cipher(
             fteproxy.defs.getRegex(language), fteproxy.defs.getLength(language), key)
@@ -313,8 +309,6 @@ class TestFormatModeRecordLayer:
 def test_seal_fills_covertext_with_random_not_padding():
     """A short message fills the covertext with random format text, so there is
     no 'GET /0000...' low-rank padding run in either mode."""
-    fteproxy.conf.setValue('runtime.mode', 'client')
-    fteproxy.defs.load_definitions()
     key = fteproxy.conf.getValue('runtime.fteproxy.encrypter.key')
     pattern = fteproxy.defs.getRegex('http-simple-request')
     header = fteproxy._make_cipher(pattern, 256, key)
