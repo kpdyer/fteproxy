@@ -162,6 +162,10 @@ class Decoder:
         """Push data onto the FIFO buffer."""
         if isinstance(data, str):
             data = data.encode('utf-8')
+        # Keep a single read as bytes. Once a record spans reads, grow a
+        # bytearray so each fragment needn't recopy the entire prefix.
+        if data and self._buffer and isinstance(self._buffer, bytes):
+            self._buffer = bytearray(self._buffer)
         self._buffer += data
 
     def _decrypt(self, cipher, covertext):
@@ -197,7 +201,8 @@ class Decoder:
         # the end; ``+= msg`` per record would be quadratic. ``self._buffer`` is
         # written back once, and the offset never advances past a record that
         # cannot (yet) be decoded, so the undecodable remainder is preserved.
-        buffer = self._buffer
+        # Slice the view to pass bytes to the ciphers in a single copy.
+        buffer = memoryview(self._buffer)
         messages = []
         offset = 0
 
@@ -209,7 +214,7 @@ class Decoder:
                 # and verify the same header again for each partial delivery.
                 body_len = self._pending_body_len
             else:
-                header = buffer[offset:offset + self._frame_size]
+                header = bytes(buffer[offset:offset + self._frame_size])
                 head = self._decrypt(self._cipher, header)
                 if head is None:
                     break
@@ -257,7 +262,7 @@ class Decoder:
                 self._pending_body_len = body_len
                 break
             self._pending_body_len = None
-            body = buffer[body_start:body_start + body_len]
+            body = bytes(buffer[body_start:body_start + body_len])
             try:
                 msg = self._body_cipher.decrypt(body, self._seq)
             except InvalidTag:
@@ -278,5 +283,6 @@ class Decoder:
             if oneCell:
                 break
 
-        self._buffer = buffer[offset:]
+        if offset:
+            self._buffer = bytes(buffer[offset:])
         return b''.join(messages)
