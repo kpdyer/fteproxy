@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tests for _FTESocketWrapper.recv() connection-close (EOF) semantics.
+Tests for _FTESocketWrapper.recv() read limits and connection-close semantics.
 
 These exercise a gap in the existing suite: what recv() does when the peer
 closes the TCP connection while undecodable bytes remain buffered in the
 decoder (e.g. the peer was cut off part-way through a covertext cell).
 """
 
+import socket
+
 import pytest
 
 import fteproxy
 import fteproxy.conf
 import fteproxy.defs
+import fteproxy.network_io
 import fteproxy.record_layer
 
 
@@ -55,6 +58,7 @@ class FakeSocket:
         self._chunks = list(chunks)
         self._spin_cap = spin_cap
         self.eof_reads = 0
+        self.sent = []
 
     def recv(self, _bufsize):
         if self._chunks:
@@ -66,13 +70,8 @@ class FakeSocket:
                 "EOF" % self.eof_reads)
         return b''
 
-    # send()/sendall() are only reached during negotiation; unused here since
-    # these tests wrap with negotiate=False.
-    def send(self, data):
-        return len(data)
-
     def sendall(self, data):
-        return None
+        self.sent.append(data)
 
 
 def _wrap(fake):
@@ -82,6 +81,41 @@ def _wrap(fake):
         outgoing_regex=regex, outgoing_length=length,
         incoming_regex=regex, incoming_length=length,
         negotiate=False)
+
+
+def test_client_read_first_sends_negotiation_once():
+    fake = FakeSocket([_make_cell(b'hello')])
+    regex, length = _regex_length()
+    client = fteproxy.wrap_socket(fake, regex, length, regex, length)
+    assert client.recv(0) == b''
+    assert not fake.sent
+    assert client.recv(2) == b'he'
+    assert client.recv(3) == b'llo'
+    assert len(fake.sent) == 1
+
+
+@pytest.mark.parametrize("mode", ["hybrid", "format"])
+def test_small_reads_drain_plaintext_before_polling(monkeypatch, mode):
+    monkeypatch.setitem(fteproxy.conf.conf, 'runtime.fteproxy.record_layer.mode', mode)
+    sender, receiver = socket.socketpair()
+    with sender, receiver:
+        receiver.settimeout(1)
+        wrapped = _wrap(receiver)
+        sender.sendall(_make_cell(b'hello'))
+
+        assert wrapped.recv(2) == b'he'
+        assert wrapped.pending() == 3
+        assert wrapped.recv(0) == b''
+        with pytest.raises(ValueError):
+            wrapped.recv(-1)
+        # No more wire bytes are readable, but the relay must still see data.
+        read = fteproxy.network_io.recvall_from_socket
+        assert read(wrapped, 2, select_timeout=0) == [True, b'll']
+        assert read(wrapped, 2, select_timeout=0) == [True, b'o']
+        assert wrapped.pending() == 0
+        assert read(wrapped, 2, select_timeout=0) == [True, b'']
+        sender.close()
+        assert read(wrapped, 2, select_timeout=1) == [False, b'']
 
 
 class TestServerNegotiationEOF:
@@ -103,7 +137,6 @@ class TestServerNegotiationEOF:
         assert fake.eof_reads == 1
 
     def test_garbage_then_close_returns_eof(self):
-        import socket
         fake = FakeSocket([b'not a negotiation cell'])
         wrapper = self._server_wrap(fake)
         with pytest.raises(socket.timeout):  # cell incomplete: keep waiting

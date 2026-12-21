@@ -16,39 +16,26 @@ def sendall_to_socket(sock, data):
 def recvall_from_socket(sock,
                         bufsize=2 ** 18,
                         select_timeout=0.1):
-    """Give ``sock``, does a best effort to pull data from ``sock``.
-    By default, fails quickly if ``sock`` is closed or has no data ready.
-    The return value ``is_alive`` reports if ``sock`` is still alive.
-    The return value ``retval`` is the data extracted from the socket.
-    Unlike normal raw sockets, it may be the case that ``retval`` is b'', and
-    ``is_alive`` is ``true``.
+    """Return [is_alive, data] for one read from a raw or wrapped socket.
+
+    A timeout leaves the socket alive with no data. EOF and other socket
+    errors end the stream.
     """
 
-    retval = b''
-    is_alive = False
-
     try:
-        ready = select.select([sock], [], [sock], select_timeout)
-        if ready[0]:
-            _data = sock.recv(bufsize)
-            if _data:
-                retval += _data
-                is_alive = True
-            else:
-                is_alive = False
-        else:
-            # select.timeout
-            is_alive = True
+        # A wrapped socket may still have decoded bytes after the underlying
+        # socket has been drained. select() cannot see those bytes.
+        pending = getattr(sock, 'pending', None)
+        if not (pending and pending()):
+            readable, _, _ = select.select([sock], [], [sock], select_timeout)
+            if not readable:
+                return [True, b'']
+        data = sock.recv(bufsize)
+        return [bool(data), data]
     except socket.timeout:
-        is_alive = True
-    except socket.error:
-        is_alive = (len(retval) > 0)
-    except select.error:
-        is_alive = (len(retval) > 0)
-    finally:
-        if retval: is_alive = True
-
-    return [is_alive, retval]
+        return [True, b'']
+    except OSError:
+        return [False, b'']
 
 
 def close_socket(sock, lock=None):
