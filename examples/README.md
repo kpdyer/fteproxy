@@ -272,11 +272,13 @@ Shows how to make traffic look like:
 
 ### file_transfer.py
 
-Transfer files over FTE encoding:
+The receiver saves verified files in its current directory and refuses to
+overwrite an existing file. Use separate directories when testing locally.
 
 ```bash
-# Terminal 1: Receive
-python3 file_transfer.py receive
+# Terminal 1: Receive in a new directory
+mkdir received && cd received
+python3 ../file_transfer.py receive
 
 # Terminal 2: Send
 python3 file_transfer.py send myfile.txt

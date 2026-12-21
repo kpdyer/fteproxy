@@ -113,24 +113,29 @@ def receive_file(save_dir: str = "."):
     conn.close()
     sock.close()
     
-    # Verify hash
-    actual_hash = hashlib.sha256(data).hexdigest()[:16]
-    hash_ok = actual_hash == expected_hash
-    
-    if not hash_ok:
-        print(f"Warning: Hash mismatch!")
-        print(f"  Expected: {expected_hash}")
-        print(f"  Actual:   {actual_hash}")
-    
-    # Save file
+    return save_received_file(save_dir, filename, size, expected_hash, data)
+
+
+def save_received_file(save_dir, filename, size, expected_hash, data):
+    """Save a complete transfer under a new filename in the receiver directory."""
+    if not filename or filename in (".", "..") or os.path.basename(filename) != filename:
+        print("Invalid filename")
+        return False, None
+
+    if len(data) != size or hashlib.sha256(data).hexdigest()[:16] != expected_hash:
+        print("File size or hash mismatch")
+        return False, None
+
     save_path = os.path.join(save_dir, filename)
-    with open(save_path, "wb") as f:
-        f.write(data)
-    
+    try:
+        with open(save_path, "xb") as f:
+            f.write(data)
+    except FileExistsError:
+        print(f"File already exists: {save_path}")
+        return False, None
+
     print(f"File saved: {save_path}")
-    print(f"Hash verified: {hash_ok}")
-    
-    return hash_ok, save_path
+    return True, save_path
 
 
 def run_self_test():
@@ -154,12 +159,15 @@ def run_self_test():
         print(f"Original hash: {original_hash[:16]}")
         print()
         
+        receive_dir = os.path.join(tmpdir, "received")
+        os.mkdir(receive_dir)
+
         # Start receiver in a thread
         received_result = [None, None]  # [success, path]
         
         def receiver_thread():
             try:
-                received_result[0], received_result[1] = receive_file(tmpdir)
+                received_result[0], received_result[1] = receive_file(receive_dir)
             except Exception as e:
                 print(f"Receiver error: {e}")
                 received_result[0] = False
