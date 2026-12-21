@@ -217,6 +217,24 @@ class TestHybridRecordLayer:
             out += decoder.pop()
         assert out == payload
 
+    def test_fragmented_records_share_a_read(self):
+        """Draining one record keeps the partial next record for later reads."""
+        encoder, decoder = self._pair()
+        encoder.push(b'first')
+        first = encoder.pop()
+        encoder.push(b'second' * 1024)
+        second = encoder.pop()
+        split = decoder._frame_size + 1
+
+        decoder.push(first[:-1])
+        assert decoder.pop() == b''
+        decoder.push(first[-1:] + second[:split])
+        assert decoder.pop() == b'first'
+        decoder.push(second[split:-1])
+        assert decoder.pop() == b''
+        decoder.push(second[-1:])
+        assert decoder.pop() == b'second' * 1024
+
     def test_pending_header_is_decrypted_once(self):
         """A header whose body arrives over several reads is ranked and
         verified once, not once per partial delivery."""
