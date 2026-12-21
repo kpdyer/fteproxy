@@ -8,98 +8,62 @@ on:
 permissions:
   contents: read
 
+# A new PR commit supersedes the previous one. Keep default-branch runs independent.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  unit-tests:
-    name: Unit Tests
+  tests:
+    name: ${{ matrix.os == 'macos-latest' && 'macOS' || format('Ubuntu / Python {0}', matrix.python-version) }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        # Queue once for a Mac and run all supported versions on that runner.
+        include:
+          - os: macos-latest
+            python-version: |
+              3.10
+              3.11
+              3.12
+              3.13
+              3.14
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Install Python dependencies
+    - name: Run all suites on each Python version
+      env:
+        PYTHON_VERSIONS: ${{ matrix.python-version }}
       run: |
-        python -m pip install --upgrade pip
-        pip install -e ".[test]"
+        failed=0
+        for version in $PYTHON_VERSIONS; do
+          echo "::group::Python $version"
+          py="python$version"
+          "$py" -m pip install --upgrade pip
+          "$py" -m pip install -e ".[test]"
 
-    - name: Run unit tests
-      run: |
-        python -m pytest fteproxy/tests/test_python3.py fteproxy/tests/test_record_layer.py -v --tb=short
-
-    - name: Run basic import test
-      run: |
-        python -c "import fteproxy; print('fteproxy version:', fteproxy.__version__)"
-
-  system-tests:
-    name: System Tests
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version: ${{ matrix.python-version }}
-
-    - name: Install Python dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -e ".[test]"
-
-    - name: Run system tests (client/server)
-      run: |
-        python -m pytest fteproxy/tests/test_system.py -v --tb=short --timeout=300
-
-    - name: Run relay integration test
-      run: |
-        python -m pytest fteproxy/tests/test_relay.py -v --tb=short --timeout=180
-
-  example-tests:
-    name: Example Tests
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version: ${{ matrix.python-version }}
-
-    - name: Install Python dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -e ".[test]"
-
-    - name: Run example tests
-      run: |
-        python -m pytest fteproxy/tests/test_examples.py -v --tb=short --timeout=300
+          # Discover unit tests by default. Run integration suites with their own timeouts.
+          "$py" -m pytest \
+            --ignore=fteproxy/tests/test_system.py \
+            --ignore=fteproxy/tests/test_relay.py \
+            --ignore=fteproxy/tests/test_examples.py || failed=1
+          "$py" -c "import fteproxy; print('fteproxy version:', fteproxy.__version__)" || failed=1
+          "$py" -m pytest fteproxy/tests/test_system.py --timeout=300 || failed=1
+          "$py" -m pytest fteproxy/tests/test_relay.py --timeout=180 || failed=1
+          "$py" -m pytest fteproxy/tests/test_examples.py --timeout=300 || failed=1
+          echo "::endgroup::"
+        done
+        exit "$failed"
 
   lint:
     name: Lint
@@ -127,12 +91,10 @@ jobs:
         flake8 fteproxy --count --exit-zero --max-complexity=10 --max-line-length=120 --statistics
 
   ci-success:
-    # Aggregate gate. This single check is the required status check for branch
-    # protection on the default branch. It passes only if every matrix job above succeeded,
-    # so the required-checks list never needs updating when the matrix changes.
+    # Keep the required check stable as the matrix changes.
     name: CI Success
     if: always()
-    needs: [unit-tests, system-tests, example-tests, lint]
+    needs: [tests, lint]
     runs-on: ubuntu-latest
     steps:
     - name: Fail if any required job did not succeed
@@ -142,10 +104,8 @@ jobs:
         contains(needs.*.result, 'skipped')
       run: |
         echo "One or more required jobs did not succeed:"
-        echo "  unit-tests    = ${{ needs.unit-tests.result }}"
-        echo "  system-tests  = ${{ needs.system-tests.result }}"
-        echo "  example-tests = ${{ needs.example-tests.result }}"
-        echo "  lint          = ${{ needs.lint.result }}"
+        echo "  tests = ${{ needs.tests.result }}"
+        echo "  lint  = ${{ needs.lint.result }}"
         exit 1
     - name: All required jobs succeeded
       run: echo "All required CI jobs succeeded."
