@@ -9,7 +9,6 @@ import hmac
 import functools
 import socket
 import hashlib
-import traceback
 
 import fteproxy.conf
 import fteproxy.defs
@@ -340,7 +339,7 @@ class FTEHelper(object):
                 self._preNegotiationBuffer_incoming = b''
                 self._negotiationComplete = True
                 retval = b''
-            except Exception as e:
+            except Exception:
                 raise ChannelNotReadyException()
 
         return retval
@@ -382,7 +381,6 @@ class _FTESocketWrapper(FTEHelper, object):
 
         self._negotiation_manager = NegotiationManager(K1, K2)
         self._incoming_buffer = b''
-        self._preNegotiationBuffer_outgoing = b''
         self._preNegotiationBuffer_incoming = b''
 
         if negotiate:
