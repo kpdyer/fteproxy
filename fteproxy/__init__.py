@@ -4,6 +4,7 @@
 __version__ = "0.4.0"
 
 import os
+import operator
 import sys
 import hmac
 import functools
@@ -408,26 +409,42 @@ class _FTESocketWrapper(FTEHelper, object):
             return self._socket.getsockopt(level, optname)
         return self._socket.getsockopt(level, optname, buflen)
 
+    def pending(self):
+        """Return the number of decoded bytes available without a socket read."""
+        return len(self._incoming_buffer)
+
     def recv(self, bufsize):
-        # <HACK>
-        # Required to deal with case when client attempts to recv
-        # before sending. This checks to ensure that a negotiate
-        # cell is sent no matter what the client does first.
+        """Read at most bufsize plaintext bytes, retaining any decoded surplus."""
+        bufsize = operator.index(bufsize)
+        if bufsize < 0:
+            raise ValueError("negative buffersize in recv")
+        if bufsize == 0:
+            return b''
+
+        data = self._incoming_buffer
+        if not data:
+            data = self._recv_plaintext(bufsize)
+
+        if len(data) <= bufsize:
+            self._incoming_buffer = b''
+            return bytes(data)
+
+        # A single record can hold 1 MiB. Keep a view so small reads don't
+        # repeatedly copy the entire remaining plaintext.
+        self._incoming_buffer = memoryview(data)[bufsize:]
+        return bytes(data[:bufsize])
+
+    def _recv_plaintext(self, bufsize):
+        # A client that reads first must still send the negotiation cell.
         to_send = self._processSend()
         if to_send:
-            numbytes = self._socket.send(to_send)
-            assert numbytes == len(to_send)
-        # </HACK>
+            self._socket.sendall(to_send)
 
-        try:
-            while True:
-                data = self._socket.recv(bufsize)
-                noData = (data == b'')
-                if noData and self._isServer and not self._negotiationComplete:
-                    # The peer closed before a negotiation cell decoded. Nothing
-                    # more will arrive, so report EOF. Treating this as "not
-                    # ready yet" (a socket.timeout) made the relay worker poll
-                    # the closed socket forever, since recv keeps returning b''.
+        while True:
+            # Even a one-byte read needs a complete record to decode.
+            data = self._socket.recv(max(bufsize, 4096))
+            if not data:
+                if self._isServer and not self._negotiationComplete:
                     if self._preNegotiationBuffer_incoming:
                         fteproxy.warn(
                             'peer closed before negotiation completed: check '
@@ -436,38 +453,18 @@ class _FTESocketWrapper(FTEHelper, object):
                             'line (0.4 is not wire-compatible with 0.3)')
                     else:
                         fteproxy.info('peer closed without sending anything')
-                    return b''
+                # A trailing partial record cannot complete after EOF.
+                return b''
+            try:
                 data = self._processRecv(data)
+            except ChannelNotReadyException:
+                raise socket.timeout
 
-                if noData and not self._incoming_buffer and not self._decoder._buffer:
-                    return b''
+            self._decoder.push(data)
+            plaintext = self._decoder.pop()
+            if plaintext:
+                return plaintext
 
-                self._decoder.push(data)
-
-                while True:
-                    frag = self._decoder.pop()
-                    if not frag:
-                        break
-                    self._incoming_buffer += frag
-
-                if self._incoming_buffer:
-                    break
-
-                if noData:
-                    # The peer has closed the connection (recv returned b'').
-                    # No further bytes will ever arrive, so any undecodable data
-                    # still sitting in the decoder buffer (e.g. a covertext cell
-                    # the peer was cut off part-way through) can never complete.
-                    # Report EOF instead of busy-looping on the closed socket.
-                    return b''
-
-            retval = self._incoming_buffer
-            self._incoming_buffer = b''
-        except ChannelNotReadyException:
-            raise socket.timeout
-
-        return retval
-    
     def send(self, data):
         to_send = self._processSend()
         if to_send:
@@ -524,6 +521,8 @@ def wrap_socket(sock,
     """``fteproxy.wrap_socket`` turns an existing socket into an fteproxy socket.
 
     The input parameter ``sock`` is the socket to wrap.
+    ``recv(n)`` returns up to ``n`` plaintext bytes. When using ``select``, check
+    ``pending()`` first for decoded bytes already buffered by the wrapper.
     The parameter ``outgoing_regex`` specifies the format of the messages
     to send via the socket. The ``outgoing_length`` parameter is the exact
     length, in bytes, of every formatted covertext sent (libfte 0.4 emits
