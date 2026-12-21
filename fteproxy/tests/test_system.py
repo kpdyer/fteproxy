@@ -10,11 +10,9 @@ These tests verify end-to-end functionality by:
 4. Verifying data integrity
 """
 
-import os
 import sys
 import time
 import socket
-import signal
 import subprocess
 import random
 import string
