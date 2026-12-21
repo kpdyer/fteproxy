@@ -336,9 +336,8 @@ class TestKeyFileEndToEnd:
 
     @pytest.fixture
     def fteproxy_client(self, fteproxy_server, key_file):
-        """Start an fteproxy client that reads the same key from a file."""
+        """Omit --mode to exercise the default client in a fresh process."""
         cmd = get_fteproxy_cmd() + [
-            '--mode', 'client',
             '--quiet',
             '--client_ip', BIND_IP,
             '--client_port', str(KEYFILE_CLIENT_PORT),
