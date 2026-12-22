@@ -98,10 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Fail if any required job did not succeed
-      if: >-
-        contains(needs.*.result, 'failure') ||
-        contains(needs.*.result, 'cancelled') ||
-        contains(needs.*.result, 'skipped')
+      if: needs.tests.result != 'success' || needs.lint.result != 'success'
       run: |
         echo "One or more required jobs did not succeed:"
         echo "  tests = ${{ needs.tests.result }}"
