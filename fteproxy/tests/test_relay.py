@@ -51,6 +51,24 @@ def relay_setup():
     client.stop()
 
 
+def test_accept_warns_only_while_running(monkeypatch):
+    relay = fteproxy.relay.listener(LOCAL_INTERFACE, 0, LOCAL_INTERFACE, 9000)
+    relay._instantiateSocket = Mock()
+    relay._sock = Mock()
+    warn = Mock()
+    monkeypatch.setattr(fteproxy, 'warn', warn)
+
+    def accept():
+        if relay._sock.accept.call_count == 1:
+            raise OSError("temporary failure")
+        relay.stop()
+        raise OSError("listener closed")
+
+    relay._sock.accept.side_effect = accept
+    relay.run()
+    warn.assert_called_once_with("socket.error in fteproxy.listener: temporary failure")
+
+
 @pytest.mark.parametrize("error", [ConnectionRefusedError, socket.timeout])
 def test_upstream_connect_failure(monkeypatch, error):
     """Release both sockets promptly when the upstream connection fails."""
