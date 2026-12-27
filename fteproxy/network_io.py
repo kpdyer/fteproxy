@@ -6,9 +6,7 @@ import socket
 
 
 def sendall_to_socket(sock, data):
-    """Given a socket ``sock`` and ``msg`` does a best effort to send
-    ``msg`` on ``sock`` as quickly as possible.
-    """
+    """Send all of ``data`` on ``sock``."""
 
     return sock.sendall(data)
 
@@ -39,10 +37,7 @@ def recvall_from_socket(sock,
 
 
 def close_socket(sock, lock=None):
-    """Given socket ``sock`` closes the socket for reading and writing.
-    If the optional ``lock`` parameter is provided, protects all accesses
-    to ``sock`` with ``lock``.
-    """
+    """Close ``sock`` for reading and writing, holding ``lock`` if supplied."""
 
     try:
         if lock is not None:

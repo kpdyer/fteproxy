@@ -1,8 +1,8 @@
-# Netcat Demo
+# Netcat demo
 
-A simple demonstration of fteproxy using netcat.
+Send a message through fteproxy with netcat.
 
-## Quick Start
+## Quick start
 
 ```bash
 # Terminal 1: Start the demo
@@ -12,7 +12,7 @@ A simple demonstration of fteproxy using netcat.
 echo "Hello, FTE!" | nc localhost 8079
 ```
 
-## What It Does
+## What it does
 
 ```
 Traffic Flow:
@@ -26,18 +26,18 @@ Traffic Flow:
                 | plaintext  |    | FTE encoded|    plaintext
 ```
 
-The traffic between the FTE client and server is encoded to look like
-random characters matching a regex pattern, making it difficult to identify
-as proxy traffic.
+The FTE client and server encode traffic to look like random characters
+that match a regular expression. This makes it harder to recognize the
+connection as proxy traffic.
 
 ## Ports
 
 | Port | Purpose |
 |------|---------|
-| 8079 | FTE client listens here (you connect here) |
+| 8079 | Connect to the FTE client here |
 | 8080 | FTE server listens here (internal) |
 | 8081 | Final destination (netcat listener) |
 
 ## Cleanup
 
-Press `Ctrl+C` to stop. The script automatically cleans up all background processes.
+Press `Ctrl+C` to stop the demo. The script stops all its background processes.

@@ -1,12 +1,12 @@
-# Integration Examples
+# Integration examples
 
-These examples show how to use fteproxy with common tools and services.
+Use fteproxy with SSH, an HTTP proxy, netcat or socat.
 
-## SSH Over FTE
+## SSH over FTE
 
 Tunnel SSH connections through fteproxy so they look like HTTP traffic.
 
-### Server Side
+### Server side
 
 ```bash
 # Terminal 1: Start fteproxy server (forwards to local SSH)
@@ -15,7 +15,7 @@ python3 -m fteproxy --mode server --server_port 8080 --proxy_ip 127.0.0.1 --prox
 # Make sure sshd is running on port 22
 ```
 
-### Client Side
+### Client side
 
 ```bash
 # Terminal 1: Start fteproxy client
@@ -25,11 +25,9 @@ python3 -m fteproxy --mode client --client_port 8079 --server_ip <server-ip> --s
 ssh -p 8079 user@localhost
 ```
 
-## HTTP Proxy Over FTE
+## HTTP proxy over FTE
 
-Use fteproxy to tunnel an HTTP proxy.
-
-### Server Side
+### Server side
 
 ```bash
 # Start a simple HTTP proxy (e.g., tinyproxy) on port 8888
@@ -37,7 +35,7 @@ Use fteproxy to tunnel an HTTP proxy.
 python3 -m fteproxy --mode server --server_port 8080 --proxy_port 8888
 ```
 
-### Client Side
+### Client side
 
 ```bash
 # Start fteproxy client
@@ -47,11 +45,9 @@ python3 -m fteproxy --mode client --client_port 8079 --server_ip <server-ip> --s
 curl -x http://localhost:8079 https://example.com
 ```
 
-## Netcat File Transfer
+## Netcat file transfer
 
-Transfer files using netcat through FTE encoding.
-
-### Receiver Side
+### Receiver side
 
 ```bash
 # Terminal 1: Start fteproxy server
@@ -61,7 +57,7 @@ python3 -m fteproxy --mode server --server_port 8080 --proxy_port 9999
 nc -l 9999 > received_file.txt
 ```
 
-### Sender Side
+### Sender side
 
 ```bash
 # Terminal 1: Start fteproxy client
@@ -73,9 +69,9 @@ cat myfile.txt | nc localhost 8079
 
 ## Key
 
-The built-in default key is public (fteproxy warns at startup when it is in
-use), so always supply your own. Both sides must use the same key. Prefer
-`--key-file`, which keeps the key out of shell history and `ps` output:
+Always supply your own shared key on both sides. The built-in default key
+is public, and fteproxy warns at startup if you use it. Prefer `--key-file`
+to keep the key out of shell history and `ps` output.
 
 ```bash
 # Generate a random 64-character hex key
@@ -91,7 +87,7 @@ python3 -m fteproxy --mode client --key-file fteproxy.key --server_ip <server-ip
 
 ## Chaining with socat
 
-Use socat for more complex forwarding scenarios:
+Use socat to forward traffic from a Unix socket through fteproxy.
 
 ```bash
 # Forward from a Unix socket through fteproxy

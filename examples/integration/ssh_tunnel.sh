@@ -1,8 +1,5 @@
 #!/bin/bash
-# SSH Tunnel Over FTE
-# 
-# This script sets up an SSH tunnel through fteproxy.
-# Traffic will appear as HTTP-like patterns to network observers.
+# Tunnel SSH through fteproxy. Network observers see HTTP-like patterns.
 #
 # Usage:
 #   Server: ./ssh_tunnel.sh server

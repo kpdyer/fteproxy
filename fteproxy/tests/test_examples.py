@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tests that run all examples to verify they work correctly.
-
-These tests ensure that:
-1. Self-contained examples run without errors
-2. Client/server examples work together
-3. All examples properly demonstrate FTE functionality
+Check that standalone examples run without errors and that paired clients
+and servers exchange data using FTE.
 """
 
 import os
@@ -37,7 +33,7 @@ def run_example(script_path, timeout=30):
 
 
 class TestSelfContainedExamples:
-    """Test examples that run standalone without needing a server."""
+    """Test examples that run without a server."""
 
     def test_simple_encoder(self):
         """Test programmatic/simple_encoder.py"""
@@ -96,9 +92,8 @@ class TestClientServerExamples:
             cwd=os.path.dirname(script)
         )
         
-        # Give the server time to start listening
-        # Note: We can't use wait_for_port because it would consume the server's
-        # single connection slot (since this server only accepts one client)
+        # Give the server time to listen. A wait_for_port probe would use
+        # the only connection the server accepts.
         time.sleep(3)
         
         # Check if server is still running

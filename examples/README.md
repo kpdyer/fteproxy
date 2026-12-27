@@ -1,10 +1,12 @@
-# fteproxy Examples
+# fteproxy examples
 
-A comprehensive collection of examples demonstrating fteproxy's capabilities.
+These examples show how to relay traffic with fteproxy, compare formats,
+and use the Python API. Run each command from the directory named in its
+section.
 
 ## What is fteproxy?
 
-fteproxy transforms your network traffic to look like something else.
+fteproxy encodes your network traffic to look like a format you choose.
 
 ```
 [Your App] --> [fteproxy client] ==> [fteproxy server] --> [destination]
@@ -18,12 +20,12 @@ Traffic between client and server looks like:
 - anything you want!
 ```
 
-By default (`--record-layer-mode hybrid`) each record *starts* with a
-covertext in the chosen format and carries the rest as raw authenticated
-ciphertext. Use `--record-layer-mode format` on both endpoints to put every
-byte in the format (much slower). See the main README.
+By default (`--record-layer-mode hybrid`), only the covertext at the start
+of each record matches the chosen format. The rest is raw authenticated
+ciphertext. To put every byte in the format, set `--record-layer-mode format`
+on both endpoints. This is much slower. See the main README.
 
-## Directory Structure
+## Directory structure
 
 ```
 examples/
@@ -64,19 +66,14 @@ examples/
     +-- demo.sh             One-command demo
 ```
 
----
+## Basic examples
 
-## Basic Examples
-
-**Location:** `basic/`
-
-The simplest way to get started with fteproxy.
+Run the scripts in `basic/`.
 
 ### start_server.sh
 
-Starts an fteproxy server that:
-- Listens for FTE-encoded connections on port 8080
-- Forwards decoded traffic to port 8081
+The server listens for FTE-encoded connections on port 8080 and forwards
+decoded traffic to port 8081.
 
 ```bash
 ./start_server.sh
@@ -84,9 +81,8 @@ Starts an fteproxy server that:
 
 ### start_client.sh
 
-Starts an fteproxy client that:
-- Listens for plaintext on port 8079
-- Sends FTE-encoded traffic to the server
+The client listens for plaintext on port 8079 and sends FTE-encoded traffic
+to the server.
 
 ```bash
 ./start_client.sh [server-ip]
@@ -108,13 +104,9 @@ nc -l 8081
 echo "Hello through FTE!" | nc localhost 8079
 ```
 
----
+## Chat examples
 
-## Chat Examples
-
-**Location:** `chat/`
-
-A simple echo server/client demonstrating `fteproxy.wrap_socket()`.
+The echo server and client in `chat/` use `fteproxy.wrap_socket()`.
 
 ### How it works
 
@@ -148,23 +140,20 @@ python3 server.py
 python3 client.py
 ```
 
----
+## Format examples
 
-## Format Examples
-
-**Location:** `formats/`
-
-See how the same data looks when encoded with different formats.
+The scripts in `formats/` encode the same data in different formats.
 
 ### comparison_demo.py
 
-Shows all formats side-by-side:
+Compare all the formats side by side.
 
 ```bash
 python3 comparison_demo.py
 ```
 
-Output (the first 50 characters of each 1024-byte covertext):
+The script prints the first 50 characters of each 1024-byte covertext.
+
 ```
 Secret message: Hello, World!
 
@@ -181,45 +170,39 @@ URL Path     | /0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0 | [OK]
 CSV          | 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, | [OK]
 ```
 
-The leading run is the format's spare capacity: a raw libfte covertext is
-always exactly `length` bytes, and a 13-byte message only fills its tail.
-fteproxy's record layer random-pads every message to capacity, so proxied
-covertexts read as random format text end to end; see
-[`formats/README.md`](formats/README.md).
+The repeated characters at the start come from unused capacity. A raw
+libfte covertext is always exactly `length` bytes, and a 13-byte message
+fills only the end of it. fteproxy's record layer adds random padding to
+capacity, so the entire covertext looks like random text in the chosen
+format. See [`formats/README.md`](formats/README.md).
 
 ### words_demo.py
-
-Encodes traffic as space-separated words:
 
 ```bash
 python3 words_demo.py
 ```
 
 Your "Secret message" becomes 256 bytes of space-separated words
-(`a a a ... a xkq mfj ...`; see the note above about the leading run).
+(`a a a ... a xkq mfj ...`). The repeated words at the start come from
+unused capacity.
 
 ### http_demo.py
-
-Encodes traffic to look like HTTP:
 
 ```bash
 python3 http_demo.py
 ```
 
-Your "Secret message" becomes a 256-byte `GET /...0009tD5BiJuMayS7XNqfFDcgvFHK3UbyIuRDkYSpg5Y1 HTTP/1.1\r\n\r\n`
-(see the note above about the leading run).
+Your "Secret message" becomes a 256-byte HTTP request such as
+`GET /...0009tD5BiJuMayS7XNqfFDcgvFHK3UbyIuRDkYSpg5Y1 HTTP/1.1\r\n\r\n`.
+The leading zeros also come from unused capacity.
 
----
+## Programmatic examples
 
-## Programmatic Examples
-
-**Location:** `programmatic/`
-
-Learn the Python API with these examples.
+The Python API examples are in `programmatic/`.
 
 ### simple_encoder.py
 
-Direct FTE encoding without network sockets. Perfect for understanding the basics:
+Encode and decode a message with FTE without opening a socket.
 
 ```python
 import os
@@ -237,7 +220,7 @@ python3 simple_encoder.py
 
 ### echo_server.py / echo_client.py
 
-Complete client-server example using `fteproxy.wrap_socket()`:
+Run the echo server and client with `fteproxy.wrap_socket()`.
 
 ```bash
 # Terminal 1
@@ -249,7 +232,7 @@ python3 echo_client.py
 
 ### format_demo.py
 
-Comprehensive demonstration of all available formats:
+Compare all available formats.
 
 ```bash
 python3 format_demo.py
@@ -257,13 +240,14 @@ python3 format_demo.py
 
 ### custom_format.py
 
-Learn to create your own regex formats:
+Define your own formats with regular expressions.
 
 ```bash
 python3 custom_format.py
 ```
 
-Shows how to make traffic look like:
+For example, regular expressions can make traffic look like any of the following.
+
 - Domain names (`example.com`)
 - Email addresses (`user@host.com`)
 - Key-value pairs (`key=value`)
@@ -284,17 +268,13 @@ python3 ../file_transfer.py receive
 python3 file_transfer.py send myfile.txt
 ```
 
----
+## Integration examples
 
-## Integration Examples
-
-**Location:** `integration/`
-
-Use fteproxy with real-world tools.
+The scripts in `integration/` use fteproxy with SSH, a web proxy and chat.
 
 ### ssh_tunnel.sh
 
-Tunnel SSH through FTE so it looks like random text:
+Tunnel SSH through FTE so it looks like random text.
 
 ```bash
 # On server (where sshd is running)
@@ -309,7 +289,7 @@ ssh -p 8079 user@localhost
 
 ### web_proxy.sh
 
-Tunnel web traffic through FTE:
+Tunnel web traffic through FTE.
 
 ```bash
 # On server (with a proxy like tinyproxy on port 8888)
@@ -324,7 +304,7 @@ curl -x http://localhost:8079 https://example.com
 
 ### secure_chat.py
 
-A simple encrypted chat application:
+Run an encrypted chat session in two terminals.
 
 ```bash
 # Terminal 1
@@ -336,47 +316,40 @@ python3 secure_chat.py client 127.0.0.1
 # Start chatting!
 ```
 
----
-
-## Netcat Demo
-
-**Location:** `netcat/`
-
-One-command demo to see fteproxy in action.
+## Netcat demo
 
 ### demo.sh
+
+Run this command in `netcat/`.
 
 ```bash
 ./demo.sh
 ```
 
-This starts:
-1. FTE server (port 8080)
-2. FTE client (port 8079)  
-3. Netcat listener (port 8081)
+The script starts the FTE server on port 8080, the FTE client on port 8079
+and a netcat listener on port 8081. Send a message from another terminal.
 
-Then in another terminal:
 ```bash
 echo "Hello, FTE!" | nc localhost 8079
 ```
 
-Traffic flow:
+The message follows this path.
+
 ```
 You --> :8079 --> [FTE encode] --> :8080 --> [FTE decode] --> :8081 --> netcat
 ```
 
----
+## Available formats
 
-## Available Formats
+Each built-in format in `fteproxy/defs/20260110.json` has two names.
+Pass `<name>-request` to `--upstream-format` for client-to-server traffic and
+`<name>-response` to `--downstream-format` for server-to-client traffic.
 
-fteproxy includes these built-in formats. Each exists as `<name>-request`
-(client to server) and `<name>-response` (server to client) in
-`fteproxy/defs/20260110.json`; pass them to `--upstream-format` and
-`--downstream-format`. Every covertext of a format is a fixed number of bytes
-(its `length`): 256 for most, 1032 for `binary`, 312 for `ip-address` and
-`timestamp`, and between 176 and 232 for the other structured formats.
+The format fixes the size of each covertext in bytes (`length`). Most formats
+use 256 bytes. `binary` uses 1032, `ip-address` and `timestamp` use 312, and
+the other structured formats use between 176 and 232.
 
-| Format | Output Looks Like | Example |
+| Format | Output | Example |
 |--------|------------------|---------|
 | `lowercase` | Random letters | `xkwqprmstyz` |
 | `uppercase` | CAPITAL LETTERS | `XKWQPRMSTYZ` |
@@ -397,19 +370,15 @@ fteproxy includes these built-in formats. Each exists as `<name>-request`
 | `ftp` | FTP responses | `220 ftp.com ready` |
 | `tls-sni` | TLS SNI style | `www.example.com` |
 
----
+## Use cases
 
-## Use Cases
+- Make traffic look like an allowed protocol to get past traffic filters.
+- Protect privacy by disguising patterns that would allow traffic analysis.
+- Test firewall rules and network policies.
+- Experiment with traffic transformation techniques.
 
-1. **Bypass Traffic Filtering** - Make your traffic look like allowed protocols
-2. **Privacy** - Prevent traffic analysis by disguising patterns  
-3. **Testing** - Validate firewall rules and network policies
-4. **Research** - Experiment with traffic transformation techniques
+## More information
 
----
-
-## More Information
-
-- **Main Documentation:** [README.md](../README.md)
-- **Homepage:** https://github.com/kpdyer/fteproxy
-- **Paper:** [Protocol Misidentification Made Easy with FTE](https://kpdyer.com/publications/ccs2013-fte.pdf)
+- [Main README](../README.md)
+- [Homepage](https://github.com/kpdyer/fteproxy)
+- [Protocol Misidentification Made Easy with FTE](https://kpdyer.com/publications/ccs2013-fte.pdf)

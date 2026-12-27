@@ -1,25 +1,30 @@
-# Programmatic fteproxy Examples
+# Programmatic fteproxy examples
 
-These examples show how to use fteproxy's Python API directly in your applications.
+Use fteproxy's Python API directly in your applications.
 
 ## Examples
 
 ### 1. `simple_encoder.py`
-Direct encoding/decoding without network sockets. Good for understanding how FTE transforms data.
+
+Encode and decode data with FTE without opening a socket.
 
 ### 2. `echo_client.py` / `echo_server.py`
-Basic echo server using `fteproxy.wrap_socket()`.
+
+Exchange messages with an echo server using `fteproxy.wrap_socket()`.
 
 ### 3. `format_demo.py`
-Demonstrates different output formats (words, hex, base64, etc.).
+
+Compare output formats including words, hex and base64.
 
 ### 4. `custom_format.py`
-Shows how to define and use custom regex formats.
+
+Define and use custom regex formats.
 
 ### 5. `file_transfer.py`
-Simple file transfer example using FTE encoding.
 
-## Running the Examples
+Transfer a file using FTE encoding.
+
+## Running the examples
 
 ```bash
 # Install fteproxy first

@@ -1,8 +1,6 @@
 #!/bin/bash
 #
-# FTE Proxy Netcat Demo
-#
-# Demonstrates fteproxy by tunneling netcat traffic through FTE encoding.
+# Tunnel netcat traffic through fteproxy.
 # Run this script, then in another terminal: echo "Hello" | nc localhost 8079
 #
 

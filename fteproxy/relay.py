@@ -13,11 +13,10 @@ import fteproxy.network_io
 
 class worker(threading.Thread):
 
-    """``fteproxy.relay.worker`` is responsible for relaying data between two sockets. Given ``socket1`` and
-    ``socket2``, the worker will forward all data
-    from ``socket1`` to ``socket2``, and ``socket2`` to ``socket1``. This class is a subclass of
-    threading.Thread and does not start relaying until start() is called. The run
-    method terminates when either ``socket1`` or ``socket2`` is detected to be closed.
+    """Forward data from ``socket1`` to ``socket2`` until the connection closes.
+
+    The listener starts two workers per connection, one in each direction.
+    Each worker is a ``threading.Thread`` and begins forwarding on ``start()``.
     """
 
     def __init__(self, socket1, socket2):
@@ -27,10 +26,8 @@ class worker(threading.Thread):
         self._running = False
 
     def run(self):
-        """It's the responsibility of run to forward data from ``socket1`` to
-        ``socket2`` and from ``socket2`` to ``socket1``. The ``run()`` method
-        terminates and closes both sockets if ``fteproxy.network_io.recvall_from_socket``
-        returns a negative result for ``success``.
+        """Forward data until ``fteproxy.network_io.recvall_from_socket``
+        returns a false ``success`` flag, then close both sockets.
         """
         
         self._running = True
@@ -52,20 +49,17 @@ class worker(threading.Thread):
             fteproxy.network_io.close_socket(self._socket2)
 
     def stop(self):
-        """Terminate the thread and stop listening on ``local_ip:local_port``.
-        """
+        """Ask the worker to exit its forwarding loop."""
         self._running = False
 
 
 class listener(threading.Thread):
 
-    """It's the responsibility of ``fteproxy.relay.listener`` to bind to
-    ``local_ip:local_port``. Once bound it will then relay all incoming connections
-    to ``remote_ip:remote_port``.
-    All new incoming connections are wrapped with ``onNewIncomingConnection``.
-    All new outgoing connections are wrapped with ``onNewOutgoingConnection``.
-    By default the functions ``onNewIncomingConnection`` and
-    ``onNewOutgoingConnection`` are the identity function.
+    """Relay connections from ``local_ip:local_port`` to ``remote_ip:remote_port``.
+
+    The listener calls ``onNewIncomingConnection`` on each incoming socket
+    and ``onNewOutgoingConnection`` on each outgoing socket. Both hooks
+    return the socket unchanged by default.
     """
 
     def __init__(self, local_ip, local_port,
@@ -107,10 +101,8 @@ class listener(threading.Thread):
                 new_stream.settimeout(timeout)
                 new_stream.connect((self._remote_ip, self._remote_port))
 
-                # Disable Nagle's algorithm on both hops. fteproxy is an
-                # interactive tunnel that emits small encoded cells; Nagle would
-                # hold a small segment for up to ~40 ms waiting to coalesce,
-                # which directly inflates round-trip latency.
+                # Disable Nagle's algorithm on both hops. Waiting to combine
+                # small encoded cells can add up to ~40 ms of latency.
                 conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 new_stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
@@ -149,15 +141,11 @@ class listener(threading.Thread):
         fteproxy.network_io.close_socket(self._sock)
 
     def onNewIncomingConnection(self, socket):
-        """``onNewIncomingConnection`` returns the socket unmodified, by default we do not need to
-        perform any modifications to incoming data streams.
-        """
+        """Return the incoming socket unchanged by default."""
 
         return socket
 
     def onNewOutgoingConnection(self, socket):
-        """``onNewOutgoingConnection`` returns the socket unmodified, by default we do not need to
-        perform any modifications to incoming data streams.
-        """
+        """Return the outgoing socket unchanged by default."""
 
         return socket

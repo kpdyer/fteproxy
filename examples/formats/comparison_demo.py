@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """
-Format Comparison Demo
-
-Encodes the same message with multiple formats side-by-side
-to show how different formats transform the same data.
+Compare the same message encoded in different formats side by side.
 """
 
 import os
