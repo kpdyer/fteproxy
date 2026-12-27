@@ -192,43 +192,33 @@ def read_key_file(path):
     return parse_hex_key(contents)
 
 
+class _SetConfig(argparse.Action):
+    """Use the same setting for an option's default and its explicit value."""
+
+    def __init__(self, *args, setting, **kwargs):
+        self.setting = setting
+        if 'default' not in kwargs:
+            kwargs['default'] = fteproxy.conf.getValue(setting)
+        super().__init__(*args, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if self.dest == 'quiet':
+            fteproxy.conf.setValue(self.setting, 0)
+            setattr(namespace, self.dest, True)
+            return
+
+        if self.dest == 'key':
+            values = parse_hex_key(values)
+        setattr(namespace, self.dest, values)
+        # Preserve the CLI namespace even when the config needs another type.
+        if self.dest == 'key_file':
+            values = read_key_file(values)
+        elif self.dest.endswith('_port'):
+            values = int(values)
+        fteproxy.conf.setValue(self.setting, values)
+
+
 def get_args():
-
-    class setConfValue(argparse.Action):
-        def __call__(self, parser, namespace, values, options_string):
-            args_to_conf = {
-                "--quiet":              "runtime.loglevel",
-                "--client_ip":          "runtime.client.ip",
-                "--client_port":        "runtime.client.port",
-                "--server_ip":          "runtime.server.ip",
-                "--server_port":        "runtime.server.port",
-                "--proxy_ip":           "runtime.proxy.ip",
-                "--proxy_port":         "runtime.proxy.port",
-                "--downstream-format":  "runtime.state.downstream_language",
-                "--upstream-format":    "runtime.state.upstream_language",
-                "--release":            "fteproxy.defs.release",
-                "--key":                "runtime.fteproxy.encrypter.key",
-                "--record-layer-mode":  "runtime.fteproxy.record_layer.mode",
-            }
-
-            if self.dest == "key_file":
-                setattr(namespace, self.dest, values)
-                fteproxy.conf.setValue('runtime.fteproxy.encrypter.key',
-                                       read_key_file(values))
-                return
-
-            if self.dest == "key":
-                values = parse_hex_key(values)
-
-            if self.dest == 'quiet':
-                fteproxy.conf.setValue(args_to_conf[options_string], 0)
-                setattr(namespace, self.dest, True)
-            else:
-                setattr(namespace, self.dest, values)
-                if "port" in self.dest:
-                    values = int(values)
-                fteproxy.conf.setValue(args_to_conf[options_string], values)
-
     parser = argparse.ArgumentParser(prog='fteproxy',
                                      formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument('--version', action='version', version=FTEPROXY_VERSION,
@@ -239,44 +229,24 @@ def get_args():
                         help='Relay mode: client or server')
     parser.add_argument('--stop', action='store_true',
                         help='Shutdown daemon process')
-    parser.add_argument('--upstream-format', action=setConfValue,
-                        help='Client-to-server language format',
-                        default=fteproxy.conf.getValue('runtime.state.upstream_language'
-                                                  ))
-    parser.add_argument('--downstream-format', action=setConfValue,
-                        help='Server-to-client language format',
-                        default=fteproxy.conf.getValue('runtime.state.downstream_language'
-                                                  ))
-    parser.add_argument('--client_ip', action=setConfValue,
-                        help='Client-side listening IP',
-                        default=fteproxy.conf.getValue('runtime.client.ip'
-                                                  ))
-    parser.add_argument('--client_port', action=setConfValue,
-                        help='Client-side listening port',
-                        default=fteproxy.conf.getValue('runtime.client.port'
-                                                  ))
-    parser.add_argument('--server_ip', action=setConfValue,
-                        help='Server-side listening IP',
-                        default=fteproxy.conf.getValue('runtime.server.ip'
-                                                  ))
-    parser.add_argument('--server_port', action=setConfValue,
-                        help='Server-side listening port',
-                        default=fteproxy.conf.getValue('runtime.server.port'
-                                                  ))
-    parser.add_argument('--proxy_ip', action=setConfValue,
-                        help='Forwarding-proxy listening IP',
-                        default=fteproxy.conf.getValue('runtime.proxy.ip'
-                                                  ))
-    parser.add_argument('--proxy_port', action=setConfValue,
-                        help='Forwarding-proxy listening port',
-                        default=fteproxy.conf.getValue('runtime.proxy.port'
-                                                  ))
-    parser.add_argument('--quiet', action=setConfValue, default=False,
-                        help='Be completely silent. Print nothing.', nargs=0)
-    parser.add_argument('--release', action=setConfValue,
-                        help='Definitions file to use, specified as YYYYMMDD',
-                        default=fteproxy.conf.getValue('fteproxy.defs.release'))
-    parser.add_argument('--record-layer-mode', action=setConfValue,
+    parser.add_argument('--upstream-format', action=_SetConfig,
+                        setting='runtime.state.upstream_language',
+                        help='Client-to-server language format')
+    parser.add_argument('--downstream-format', action=_SetConfig,
+                        setting='runtime.state.downstream_language',
+                        help='Server-to-client language format')
+    for role, label in (('client', 'Client-side'), ('server', 'Server-side'),
+                        ('proxy', 'Forwarding-proxy')):
+        parser.add_argument(f'--{role}_ip', action=_SetConfig,
+                            setting=f'runtime.{role}.ip', help=f'{label} listening IP')
+        parser.add_argument(f'--{role}_port', action=_SetConfig,
+                            setting=f'runtime.{role}.port', help=f'{label} listening port')
+    parser.add_argument('--quiet', action=_SetConfig, setting='runtime.loglevel',
+                        default=False, help='Be completely silent. Print nothing.', nargs=0)
+    parser.add_argument('--release', action=_SetConfig, setting='fteproxy.defs.release',
+                        help='Definitions file to use, specified as YYYYMMDD')
+    parser.add_argument('--record-layer-mode', action=_SetConfig,
+                        setting='runtime.fteproxy.record_layer.mode',
                         metavar='(format|hybrid)',
                         choices=['format', 'hybrid'],
                         help='Record framing. "hybrid" (default) formats a '
@@ -284,18 +254,16 @@ def get_args():
                              'bytes: fast, but only the header blends in with '
                              'the target protocol. "format" transforms every '
                              'byte into the format for full-stream realism at '
-                             'much lower throughput. Both endpoints must match.',
-                        default=fteproxy.conf.getValue(
-                            'runtime.fteproxy.record_layer.mode'))
+                             'much lower throughput. Both endpoints must match.')
     key_group = parser.add_mutually_exclusive_group()
-    key_group.add_argument('--key', action=setConfValue,
+    key_setting = 'runtime.fteproxy.encrypter.key'
+    key_group.add_argument('--key', action=_SetConfig, setting=key_setting,
                         help='Shared secret, hex, exactly 64 characters; must '
                              'match on both endpoints. The built-in default '
                              'is public and gives no protection: always '
                              'supply your own (see --key-file).',
-                        default=fteproxy.conf.getValue('runtime.fteproxy.encrypter.key'
-                                                  ).hex())
-    key_group.add_argument('--key-file', action=setConfValue, dest='key_file',
+                        default=fteproxy.conf.getValue(key_setting).hex())
+    key_group.add_argument('--key-file', action=_SetConfig, setting=key_setting,
                         metavar='PATH', default=None,
                         help='Path to a file containing the cryptographic key '
                              '(64 hex characters). Use instead of --key to keep '
