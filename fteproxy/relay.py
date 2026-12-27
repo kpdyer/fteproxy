@@ -128,6 +128,9 @@ class listener(threading.Thread):
             except socket.timeout:
                 continue
             except socket.error as e:
+                if conn is None and not self._running:
+                    # stop() closed the listener while accept() was waiting.
+                    break
                 fteproxy.warn('socket.error in fteproxy.listener: ' + str(e))
                 continue
             except Exception as e:
