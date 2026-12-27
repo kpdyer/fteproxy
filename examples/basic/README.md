@@ -1,19 +1,18 @@
-# Basic fteproxy Examples
+# Basic fteproxy examples
 
-This directory contains simple examples to get started with fteproxy.
+Send a message through fteproxy to a local netcat listener. Use a separate
+terminal for each step.
 
-## Quick Start
+## Quick start
 
 ### 1. Start the server
 
-In terminal 1:
 ```bash
 python3 -m fteproxy --mode server --server_port 8080 --proxy_port 8081
 ```
 
 ### 2. Start a destination service
 
-In terminal 2:
 ```bash
 # Simple echo server using netcat
 nc -l -k 8081
@@ -21,21 +20,19 @@ nc -l -k 8081
 
 ### 3. Start the client
 
-In terminal 3:
 ```bash
 python3 -m fteproxy --mode client --client_port 8079 --server_ip 127.0.0.1 --server_port 8080
 ```
 
 ### 4. Send data
 
-In terminal 4:
 ```bash
 echo "Hello, World!" | nc localhost 8079
 ```
 
-You should see "Hello, World!" appear in terminal 2!
+You should see "Hello, World!" in terminal 2.
 
-## What's Happening
+## What's happening
 
 ```
 Your Traffic Flow:
@@ -54,7 +51,7 @@ Your Traffic Flow:
 
 Each record between the fteproxy client and server starts with a covertext
 shaped like an HTTP request (client to server) or an HTTP response (server to
-client). With the default `--record-layer-mode hybrid` the rest of the record is
-raw authenticated ciphertext; with `--record-layer-mode format` on both sides
-the whole stream is in the format. Either way, give both sides the same
-`--key-file`: the built-in default key is public.
+client). With the default `--record-layer-mode hybrid`, the rest of the record is
+raw authenticated ciphertext. Set `--record-layer-mode format` on both sides
+to put the whole stream in the format. In either mode, give both sides the
+same `--key-file`. The built-in default key is public.

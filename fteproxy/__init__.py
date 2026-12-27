@@ -25,18 +25,16 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 def _make_cipher(pattern, length, key):
     """Build a libfte 0.4 cipher that hides bytes as one fixed-length covertext.
 
-    ``pattern`` is the regex whose language the covertext is drawn from;
-    ``length`` picks the fixed covertext length. This replaces libfte 0.3's
-    ``fte.Encoder(regex, fixed_slice, key)``. The
-    cipher ``encrypt``/``decrypt`` one whole covertext per call; the record
-    layer handles stream chunking and framing on top of it.
+    Each covertext matches ``pattern`` and is exactly ``length`` bytes long.
+    This replaces libfte 0.3's ``fte.Encoder(regex, fixed_slice, key)``.
+    Each call to ``encrypt`` or ``decrypt`` handles one whole covertext.
+    The record layer splits and frames the stream.
 
-    Cached. libfte 0.4 compiles the DFA afresh for every ``RegexFormat``
-    (0.5 to 1.5 ms per format, and libfte 0.3 cached it globally), while
-    fteproxy builds a cipher per socket and per negotiation attempt: that
-    turned connection setup from about 3 ms into about 9 ms. An ``fte.FTE``
-    holds only read-only tables and draws a fresh nonce on every call, so one
-    instance serves every connection and thread.
+    libfte 0.3 cached DFAs globally. In 0.4 each ``RegexFormat`` compiles
+    its own DFA (0.5 to 1.5 ms per format). Building a cipher per socket
+    and negotiation attempt raised setup time from about 3 ms to about
+    9 ms. We cache the cipher across connections and threads because
+    ``fte.FTE`` uses read-only tables and draws a fresh nonce on each call.
     """
     return fte.FTE(
         output_format=fte.RegexFormat(pattern, length=length),
@@ -45,13 +43,13 @@ def _make_cipher(pattern, length, key):
 
 
 def _hybrid_mode():
-    """Whether the record layer runs in 'hybrid' (fast bulk) mode.
+    """Return whether the record layer uses 'hybrid' mode.
 
-    'hybrid' (the default) formats only a fixed-length header per record and
-    carries the body as raw authenticated bytes: much faster for bulk transfer,
-    but everything past the header looks like random data. 'format' (opt-in)
-    transforms every covertext byte into the target format for full-stream
-    realism. See ``runtime.fteproxy.record_layer.mode`` in ``fteproxy.conf``.
+    In 'hybrid' mode (the default), only a fixed-length header matches
+    the format. The raw authenticated body looks like random data and
+    allows much faster bulk transfers. In 'format' mode, every byte
+    matches the target format. See ``runtime.fteproxy.record_layer.mode``
+    in ``fteproxy.conf``.
     """
     return fteproxy.conf.getValue('runtime.fteproxy.record_layer.mode') == 'hybrid'
 
@@ -518,34 +516,31 @@ def wrap_socket(sock,
                 incoming_regex=None, incoming_length=-1,
                 K1=None, K2=None,
                 negotiate=True):
-    """``fteproxy.wrap_socket`` turns an existing socket into an fteproxy socket.
+    """Wrap the existing socket ``sock`` in an fteproxy socket.
 
-    The input parameter ``sock`` is the socket to wrap.
-    ``recv(n)`` returns up to ``n`` plaintext bytes. When using ``select``, check
-    ``pending()`` first for decoded bytes already buffered by the wrapper.
-    The parameter ``outgoing_regex`` specifies the format of the messages
-    to send via the socket. The ``outgoing_length`` parameter is the exact
-    length, in bytes, of every formatted covertext sent (libfte 0.4 emits
-    fixed-length covertexts; the capacity of one covertext follows from the
-    pattern and the length, and building the cipher raises
-    ``fte.FormatCapacityError`` if the format cannot hold even an empty
-    message at that length).
-    The parameters ``incoming_regex`` and ``incoming_length`` are defined
-    similarly.
-    The optional parameters ``K1`` and ``K2`` specify 128-bit keys to be used
-    in FTE's underlying AE scheme. If specified, these values must be 16-byte
-    strings. If omitted, the key from ``fteproxy.conf`` is used, which is the
-    public built-in default unless the application has set
-    ``runtime.fteproxy.encrypter.key``; always share a secret key.
+    ``recv(n)`` returns up to ``n`` plaintext bytes. Before calling ``select``,
+    check ``pending()`` for decoded bytes already buffered by the wrapper.
 
-    The record-layer mode (``hybrid`` or ``format``) comes from
-    ``runtime.fteproxy.record_layer.mode`` in ``fteproxy.conf`` and must be the
-    same on both endpoints.
+    ``outgoing_regex`` sets the format of outgoing messages. Each outgoing
+    covertext is exactly ``outgoing_length`` bytes. Use ``incoming_regex`` and
+    ``incoming_length`` for the other direction.
 
-    The ``negotiate`` parameter controls whether the client sends a negotiation
-    cell to establish the format. Set to ``False`` when both sides already know
-    the formats (e.g., in symmetric client/server examples). Default is ``True``
-    for backwards compatibility with the relay use case.
+    In libfte 0.4, the pattern and fixed covertext length determine capacity.
+    Building the cipher raises ``fte.FormatCapacityError`` if even an empty
+    message won't fit.
+
+    The optional ``K1`` and ``K2`` arguments are 128-bit keys for FTE's AE
+    scheme. Supply each as a 16-byte string. If you omit them, fteproxy
+    uses ``runtime.fteproxy.encrypter.key`` from ``fteproxy.conf``. The
+    built-in default is public. Always share a secret key.
+
+    Both endpoints must use the same mode (``hybrid`` or ``format``).
+    The setting is ``runtime.fteproxy.record_layer.mode`` in ``fteproxy.conf``.
+
+    By default, ``negotiate=True`` keeps the relay's existing behavior.
+    The client sends a negotiation cell to establish the format. Set
+    ``negotiate=False`` if both sides already know the formats, as in the
+    symmetric client/server examples.
     """
 
     assert K1 == None or len(K1) == 16

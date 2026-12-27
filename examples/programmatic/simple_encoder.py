@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """
-Simple FTE Encoder Example
-
-This demonstrates direct use of the FTE cipher without network sockets.
-Great for understanding how Format-Transforming Encryption works.
+Encode and decode a message directly with Format-Transforming Encryption
+(FTE), without using network sockets.
 """
 
 import os

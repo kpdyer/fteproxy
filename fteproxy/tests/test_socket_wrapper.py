@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tests for _FTESocketWrapper.recv() read limits and connection-close semantics.
-
-These exercise a gap in the existing suite: what recv() does when the peer
-closes the TCP connection while undecodable bytes remain buffered in the
-decoder (e.g. the peer was cut off part-way through a covertext cell).
+Test _FTESocketWrapper.recv() read limits and EOF handling, including
+a peer closing the TCP connection with an incomplete covertext cell
+still buffered in the decoder.
 """
 
 import socket
@@ -39,13 +37,10 @@ def _make_cell(payload):
 
 
 class FakeSocket:
-    """A minimal socket stand-in.
+    """Return queued ``chunks`` from recv(), then b'' on every call, as a TCP
+    socket does after the peer closes the connection.
 
-    Yields the queued ``chunks`` from recv() and then returns b'' forever,
-    which is exactly how a real TCP socket behaves once the peer has closed
-    the connection (recv() returns b'' on every subsequent call). ``spin_cap``
-    turns an accidental infinite read loop into a fast, deterministic failure
-    instead of hanging the test process.
+    ``spin_cap`` fails the test quickly if the reader loops forever.
     """
 
     def __init__(self, chunks, spin_cap=5000):
@@ -154,11 +149,10 @@ class TestRecvEOF:
         assert wrapper.recv(65536) == b''
 
     def test_truncated_cell_after_close_returns_eof(self):
-        """Peer closes mid-cell (truncated covertext left in the buffer).
+        """Return b'' (EOF) if the peer closes mid-cell.
 
-        The leftover bytes can never form a complete cell because the peer is
-        gone, so recv() must return b'' (EOF) rather than busy-looping on a
-        closed socket forever.
+        The truncated covertext can never form a complete cell. Reading
+        again would leave recv() spinning on a closed socket.
         """
         truncated = _make_cell(b'hello')[:-3]
         fake = FakeSocket([truncated])

@@ -1,9 +1,9 @@
-# FTE Chat Example
+# FTE chat example
 
-A chat demo with a 10-round conversation between client and server.
-All traffic is FTE-encoded to look like binary or letters.
+The client and server exchange 10 rounds of messages. FTE encodes traffic
+in both directions, using binary for the client and letters for the server.
 
-## Quick Start
+## Quick start
 
 ```bash
 # Terminal 1: Start server
@@ -13,9 +13,10 @@ python3 server.py
 python3 client.py
 ```
 
-## Sample Output
+## Sample output
 
-**Server:**
+### Server
+
 ```
 FTE Chat Server
 ==================================================
@@ -38,7 +39,8 @@ Client connected from ('127.0.0.1', 52431)
 ...
 ```
 
-**Client:**
+### Client
+
 ```
 FTE Chat Client
 ==================================================
@@ -56,26 +58,23 @@ Connected!
 ...
 ```
 
-## What's On The Wire
+## What's on the wire
 
-Even though the conversation looks normal, the actual network traffic is encoded:
-
-| Direction | What You See | What's On The Wire |
+| Direction | Message | Encoded record |
 |-----------|-------------|-------------------|
 | Client -> Server | "Hi there!" | `0101101011101010110...` (520 bytes) + raw ciphertext |
 | Server -> Client | "Hello!" | `ABBAABABBAABBABA...` (520 bytes) + raw ciphertext |
 
-With fteproxy's default record-layer mode (`hybrid`), each record starts with
-a 520-character covertext in the format and carries the message itself as raw
-authenticated ciphertext after it. To make the whole stream binary or letters,
-select `format` mode on both sides before wrapping the socket (there is no
-`wrap_socket` argument for it):
+In the default `hybrid` mode, a 520-character covertext starts each record.
+The message follows as raw authenticated ciphertext. To make the whole
+stream binary or letters, set `format` mode on both sides before wrapping the
+socket. `wrap_socket` has no argument for this setting.
 
 ```python
 fteproxy.conf.setValue('runtime.fteproxy.record_layer.mode', 'format')
 ```
 
-## Traffic Flow
+## Traffic flow
 
 ```
 +------------+                      +------------+
@@ -93,16 +92,14 @@ fteproxy.conf.setValue('runtime.fteproxy.record_layer.mode', 'format')
      ...         (10 rounds)             ...
 ```
 
-## Formats Used
+## Formats used
 
-| Direction | Regex | Looks Like |
-|-----------|-------|------------|
-| Client -> Server | `^(0|1)+$` | `010110101110101...` |
-| Server -> Client | `^(A|B)+$` | `ABBAABABBAABAB...` |
+The client sends binary strings matching `^(0|1)+$` (`010110101110101...`).
+The server replies with letters matching `^(A|B)+$` (`ABBAABABBAABAB...`).
 
 ## Customization
 
-Edit the regex patterns in both files to change the wire format:
+To change the wire format, edit the regular expressions in both files.
 
 ```python
 # Look like lowercase words
@@ -114,4 +111,4 @@ CLIENT_TO_SERVER = '^[0-9a-f]+$'
 SERVER_TO_CLIENT = '^[0-9A-F]+$'
 ```
 
-Both client and server must use matching formats!
+The client and server must use matching formats.

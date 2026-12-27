@@ -1,7 +1,7 @@
-# FTE Output Format Examples
+# FTE output format examples
 
-Three self-contained scripts that call libfte directly (no sockets, no proxy)
-to show what the same data looks like in different covertext formats:
+These three scripts call libfte directly to show how the same data looks in
+different covertext formats. They don't use sockets or a proxy.
 
 | Script | What it shows |
 |--------|---------------|
@@ -20,24 +20,25 @@ encrypts a message, checks that it decrypts, and prints the covertext.
 
 ## Reading the output
 
-A raw libfte covertext is always exactly `length` bytes, and a short message
-does not fill it, so the unused capacity comes out as a run of the format's
-lowest-ranked character: `aaaa...` for letters, `0000...` for digits, `a a a`
-for words, `GET /000...0<random tail> HTTP/1.1` for the HTTP format. That is
-what these scripts print. It is expected, and it is not what fteproxy puts on
-the wire: fteproxy's record layer random-pads every message to the format's
-capacity before encryption, so a proxied covertext reads as random format text
-end to end (`GET /0ECRjVCS...`).
+Each raw libfte covertext is exactly `length` bytes. A short message leaves
+unused space at the start. The scripts print this as a run of the format's
+lowest-ranked character. For letters you'll see `aaaa...`, for digits
+`0000...`, for words `a a a`, and for HTTP
+`GET /000...0<random tail> HTTP/1.1`.
 
-To see a covertext without the run in a script like these, choose a `length`
-close to what the message needs (libfte's README does this), or pad the
-plaintext to `cipher.max_plaintext_bytes` yourself.
+fteproxy's record layer fills the unused space with random padding before
+encryption. The whole covertext then looks like random text in the chosen
+format (`GET /0ECRjVCS...`).
+
+To avoid the run in a script, choose a `length` close to what the message
+needs (as in libfte's README), or pad the plaintext to
+`cipher.max_plaintext_bytes` yourself.
 
 ## Using a format with the proxy
 
 Every built-in format has a `-request` (client to server) and a `-response`
 (server to client) definition in `fteproxy/defs/20260110.json`. Pick them on
-the client; the server negotiates the matching pair automatically:
+the client. The server negotiates the matching pair automatically.
 
 ```bash
 python3 -m fteproxy --mode client --upstream-format words-request --downstream-format words-response ...
@@ -50,11 +51,8 @@ at much lower throughput. See the main README's "Upgrading to 0.4.0" section.
 
 ## Why different formats?
 
-Different formats blend in with different traffic:
-
-- **HTTP-like** (`http-simple`, `manual-http`): web traffic
-- **Words / sentences**: natural text
-- **Hex / base64**: encoded data, common in APIs
-- **Digits, IP addresses, timestamps**: numeric fields
+Use HTTP-like formats (`http-simple`, `manual-http`) for web traffic and
+words or sentences for natural text. Hex and base64 look like encoded data
+common in APIs. Digits, IP addresses and timestamps look like numeric fields.
 
 The full list is in [`../README.md`](../README.md#available-formats).

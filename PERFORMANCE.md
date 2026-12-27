@@ -1,14 +1,13 @@
 # fteproxy performance analysis
 
-Companion to [`benchmark.py`](benchmark.py). The numbers below were produced by
-that script on loopback (Apple M3 Pro, macOS, Python 3.14.7) on 2026-09-02 for
-**fteproxy 0.4.0 with `fte` 0.4.0** (the tree of the 0.4 release stack), with
-**fteproxy 0.3.1 + `fte` 0.3.0** measured the same day on the same machine for
-comparison, and a **plain-TCP relay of identical two-hop topology** so the cost
-of Format-Transforming Encryption is isolated from the network. Everything here
-was measured unless marked *estimated*.
+[`benchmark.py`](benchmark.py) measured loopback performance on an Apple M3 Pro
+running macOS and Python 3.14.7. The tests ran on the same machine on
+2026-09-02 using fteproxy 0.4.0 with `fte` 0.4.0 (the 0.4 release tree)
+and fteproxy 0.3.1 with `fte` 0.3.0. A plain TCP relay with the same two
+hops isolated the cost of Format-Transforming Encryption.
+All figures are measurements unless marked *estimated*.
 
-Reproduce:
+Run these commands to reproduce the measurements.
 
 ```bash
 pip install -e .                       # needs fte>=0.4.0,<0.5.0
@@ -18,55 +17,59 @@ python3 benchmark.py --scenarios lan --sizes 8M --direction upload --no-latency 
 python3 benchmark.py --scenarios lan --sizes 64K 1M --record-layer-mode format
 ```
 
----
+<a name="tldr"></a>
 
-## TL;DR
+## Results
 
-1. **On any real-world link (≤ ~25 Mbit) fteproxy is as fast as raw TCP.** That was
-   true on 0.3 and is unchanged: the network is the bottleneck and FTE is invisible.
-   Everything below is about LAN/datacenter-speed links and interactive latency.
-2. **The 0.4 record layer is 5–7x faster than 0.3.1 in bulk on LAN** (8 MB echo
-   0.7 → 4.6 Gbit/s, ~75% of plain TCP) and **3x lower in interactive overhead**
-   (64 B RTT 1.5 → 0.5 ms). The per-record fixed cost fell from ~0.9 ms to ~0.17 ms
-   (round trip), and the body is OpenSSL AES-CTR+HMAC instead of a big-integer frame.
-3. **The ceiling is now the relay loop and the GIL, not FTE.** The record layer alone
-   runs 650–950 MB/s (5–7.5 Gbit/s) per direction; the two-thread-per-connection
-   relay gets ~4.6 Gbit/s echo out of it.
-4. **`format` mode (every byte in the target format) is interactive-only:** same RTT
-   class as `hybrid` (0.7 vs 0.5 ms) but 4–7 Mbit/s bulk, because the DFA runs on
-   every ~140 bytes instead of once per record. Its cost is inherent to the mode.
-5. **libfte 0.4 caches nothing.** 0.3 cached its DFA tables globally, so building an
-   encoder was free; 0.4 compiles a DFA per `RegexFormat` (0.5–1.5 ms). fteproxy
-   therefore caches ciphers itself (`_make_cipher`, one per pattern/length/key),
-   which brings connection setup to ~1 ms. Without the cache it was 8–12 ms, and a
-   connection closed before negotiating pinned the server at 64–100% CPU.
-6. **The relay's `select`+throttle poll loop is unchanged** and still carries the
-   caveats from 0.3: do not delete the throttle, and a dropped link can still wedge
-   an application connection (see *Resilience*).
+On links up to about 25 Mbit/s, the network limited throughput. fteproxy
+matched raw TCP on these links in both 0.3 and 0.4. The differences below
+matter on LAN and datacenter links and for interactive traffic.
 
----
+On a LAN, the 0.4 record layer was 5–7x faster than 0.3.1 for bulk transfers.
+An 8 MB echo went from 0.7 to 4.6 Gbit/s, about 75% of plain TCP throughput.
+Interactive overhead fell by a factor of 3. A 64 B round trip took 0.5 ms,
+down from 1.5 ms. The fixed cost per record fell from ~0.9 ms to ~0.17 ms
+per round trip. The body now uses OpenSSL AES-CTR+HMAC in place of a
+big-integer frame.
+
+The relay loop and the GIL now limit throughput. The record layer alone
+handles 650–950 MB/s (5–7.5 Gbit/s) per direction. The relay uses two threads
+per connection and reaches ~4.6 Gbit/s on the echo test.
+
+Reserve `format` mode for interactive traffic. Its round-trip time is close to
+`hybrid` (0.7 vs 0.5 ms), but bulk throughput is only 4–7 Mbit/s. Formatting
+every byte means running the DFA once per ~140 bytes instead of once per record.
+
+libfte 0.3 cached DFA tables globally, so building an encoder cost nothing.
+libfte 0.4 has no cache and compiles a DFA for each `RegexFormat` (0.5–1.5 ms).
+fteproxy now caches one cipher per pattern, length and key in `_make_cipher`.
+Connection setup fell from 8–12 ms to ~1 ms. Before these changes, a connection
+that closed before negotiation took 64–100% of the server's CPU.
+
+The relay still polls with `select` and a throttle, as in 0.3. Keep the
+throttle in place. A dropped link can still leave an application connection
+stuck (see [Resilience](#resilience-when-a-link-drops-mid-transfer)).
 
 ## Measured data (LAN, loopback)
 
-| metric | plain TCP | 0.3.1 | **0.4 hybrid (default)** | 0.4 format |
+| metric | plain TCP | 0.3.1 | 0.4 hybrid (default) | 0.4 format |
 |---|---:|---:|---:|---:|
-| connection setup p50 | – | 2.7–3.3 ms | **1.1 ms** | ~1 ms |
-| RTT 64 B p50 (p90) | 0.15 (0.28) ms | 1.5–1.7 ms | **0.51 (0.55) ms** | 0.73 (0.92) ms |
-| 64 KB echo | 413–1225 Mbit/s | 113–144 Mbit/s | **557 Mbit/s** | 4.4 Mbit/s |
-| 1 MB echo | 2596 Mbit/s | 452–522 Mbit/s | **2540 Mbit/s** | 7.3 Mbit/s |
-| 8 MB echo | 6071 Mbit/s | 655–700 Mbit/s | **4626 Mbit/s** | – |
-| 8 MB upload (one direction) | – | 1069–1275 Mbit/s | **4412 Mbit/s** | – |
+| connection setup p50 | – | 2.7–3.3 ms | 1.1 ms | ~1 ms |
+| RTT 64 B p50 (p90) | 0.15 (0.28) ms | 1.5–1.7 ms | 0.51 (0.55) ms | 0.73 (0.92) ms |
+| 64 KB echo | 413–1225 Mbit/s | 113–144 Mbit/s | 557 Mbit/s | 4.4 Mbit/s |
+| 1 MB echo | 2596 Mbit/s | 452–522 Mbit/s | 2540 Mbit/s | 7.3 Mbit/s |
+| 8 MB echo | 6071 Mbit/s | 655–700 Mbit/s | 4626 Mbit/s | – |
+| 8 MB upload (one direction) | – | 1069–1275 Mbit/s | 4412 Mbit/s | – |
 
-Ranges are run-to-run spread across two runs; the 64 KB transfer window
-includes connection setup and negotiation, so it is the noisiest row (the
-plain-TCP 64 KB figure varied 3x between runs). On the shaped links
-(broadband 25 Mbit and slower) fteproxy matches plain TCP within measurement
-noise, as it did on 0.3; those rows are omitted.
+The ranges show the spread between two runs. The 64 KB transfer includes
+connection setup and negotiation, so it varied the most. The plain TCP result
+differed by a factor of 3. The table omits shaped links (broadband at 25 Mbit/s
+and slower), where fteproxy matched plain TCP within measurement noise, as in 0.3.
 
 ### Record layer alone (no sockets), `manual-http-request`/`-response`
 
-Median encrypt+decrypt round trip through `fteproxy.record_layer`, from the
-release review (same machine):
+The release review measured the median time to encrypt and decrypt a message
+with `fteproxy.record_layer` on the same machine.
 
 | message | 0.3.1 | 0.4 hybrid | 0.4 format | wire expansion 0.3.1 → 0.4 hybrid / format |
 |---|---:|---:|---:|---:|
@@ -75,9 +78,7 @@ release review (same machine):
 | 256 KiB | 75–88 MB/s | 657–713 MB/s | 0.9–1.8 MB/s | 1.001x → 1.001x / 1.75x |
 | 1 MiB | 75–89 MB/s | 920–960 MB/s | 1.0–1.8 MB/s | 1.000x → 1.000x / 1.75x |
 
-(Request/response formats differ in capacity, hence the pairs.)
-
----
+The pairs reflect the different capacities of the request and response formats.
 
 ## Where the time goes (0.4, `hybrid`)
 
@@ -92,81 +93,94 @@ app → [client relay] ──FTE──→ [server relay] → dest
           + body AES-CTR + HMAC        ~0.43 ms/MiB (HMAC is ~78% of it)
 ```
 
-- A record is one 256-byte formatted header plus a raw body. The relay hands
-  at most `2**18` bytes to `send()` per read (`network_io.recvall_from_socket`),
-  so records are ≤ 256 KiB and each pays one header (~0.08 ms ≈ 0.33 ms/MiB,
-  *estimated* ~40% of encode-side record-layer time). The 1 MiB body cap is
-  never reached in the relay.
-- Sealing (random pad to capacity), per-record `Cipher` construction, buffer
-  concatenation and the body/remainder slices are each under 1% of a record.
-- Interactive traffic: one 64 B message costs one 256-byte header plus a
-  92-byte body (348 B, 5.4x; 0.3 and `format` mode send 256 B).
-- In `format` mode every ~140 bytes of payload is one DFA rank/unrank
-  (~0.16 ms), which is the 4–7 Mbit/s.
+Each record has a 256-byte formatted header and a raw body.
+`network_io.recvall_from_socket` passes at most `2**18` bytes to `send()` per
+read. This limits the relay to 256 KiB per record, well below the 1 MiB body
+cap. One header per record costs ~0.08 ms, or about 0.33 ms/MiB (*estimated*
+~40% of the time the record layer spends encoding).
 
----
+Sealing (random padding to capacity), per-record `Cipher` construction, buffer
+concatenation and slicing the body and remainder each take under 1% of the
+time per record.
 
-## Improvements landed in 0.4
+One 64 B interactive message needs a 256-byte header and a 92-byte body
+(348 B, 5.4x expansion). Version 0.3 and `format` mode send 256 B.
+In `format` mode the DFA ranks or unranks every ~140 bytes of payload
+(~0.16 ms), limiting throughput to 4–7 Mbit/s.
 
-1. **Hybrid record layer with an OpenSSL AE body** (the redesign): per-record cost
-   0.9 → 0.17 ms; bulk 75 → 650–950 MB/s in the record layer.
-2. **Cipher cache** (`_make_cipher` is memoized on pattern, length and key): setup
-   8–12 ms → ~1 ms, and the negotiation scan on a failed connection 6 ms → free.
-3. **A pending header is decrypted once.** A 256 KiB record arrives in ~3 reads;
-   the decoder used to re-rank and re-verify the same header on each partial
-   delivery (two wasted header decrypts per record, more than the body itself).
-   +30% on 8 MB echo.
-4. **A peer that closes before negotiating gets EOF** instead of being polled
-   forever. On 0.4 without this, one dead connection (a port scan, a health
-   check, an active probe) cost 64% of a core; five saturated it and pushed
-   RTT p50 to 65 ms.
-5. Carried over from 0.3: `TCP_NODELAY` on both relay hops, O(n) buffer handling
-   in the record layer, the configured `--upstream-format` tried first in the
-   negotiation scan.
+<a name="improvements-landed-in-04"></a>
 
-## Remaining levers, ranked by impact ÷ effort
+## What changed in 0.4
 
-1. **Rework the polling relay loop** (large effort; fixes idle CPU, a latency
-   ripple, and the hang on link drop). The 0.3 caveat stands and was re-verified:
-   simply deleting `time.sleep(throttle)` in `worker.run()` regresses the real
-   subprocess deployment ~13x (a GIL-scheduling convoy between the two workers),
-   and a naive blocking-`recv` rework races the in-band negotiation between the
-   two workers. The loop must first make negotiation single-threaded (a
-   dedicated handshake phase, or one `selectors` loop per connection handling
-   both directions). Not a drive-by.
-2. **Carry small messages inline in the sealed header** (medium effort). A message
-   of ≤ ~140 bytes fits in the header's capacity, so it could travel as one
-   256-byte covertext instead of header + 92-byte body: 5.4x → 4.0x expansion
-   for interactive traffic, at the CPU cost `format` mode already pays per
-   record (identical for one record).
-3. **AES-GCM for the body** would roughly halve body CPU (*estimated*; HMAC-SHA256
-   runs at ~3 GB/s vs 16 GB/s for AES-CTR), but the body is now under 10% of
-   end-to-end time and it would be a wire change. Not worth it today.
-4. **`format` mode throughput is inherent** to transforming every byte; the only
-   lever is a faster ranker (a C extension releasing the GIL).
+- The hybrid record layer uses OpenSSL authenticated encryption for the body.
+  Cost per record fell from 0.9 to 0.17 ms. Bulk throughput in the record
+  layer rose from 75 to 650–950 MB/s.
+- `_make_cipher` caches ciphers by pattern, length and key. Setup time fell
+  from 8–12 ms to ~1 ms, and the negotiation scan on a failed connection
+  went from 6 ms to no measurable cost.
+- The decoder now decrypts each pending header once. A 256 KiB record arrives
+  in ~3 reads. Ranking and verifying the same header on every read wasted
+  two header decryptions per record, more than the cost of the body itself.
+  Removing that work improved 8 MB echo throughput by 30%.
+- When a peer closes before negotiation, the relay now reports EOF and stops
+  polling. Without this change, a single dead connection (a port scan, a
+  health check or an active probe) used 64% of a core on 0.4. Five saturated
+  the core and pushed median RTT to 65 ms.
 
----
+As in 0.3, both relay hops use `TCP_NODELAY`, the record layer handles buffers
+in O(n) time and negotiation tries the configured `--upstream-format` first.
 
-## Resilience — link dropped mid-transfer
+<a name="remaining-levers-ranked-by-impact--effort"></a>
 
-Unchanged from 0.3, and still real: when a bidirectional application's link is
-cut, the relay usually frees the app within ~0.5 s, but in a minority of runs a
-worker blocked in `sendall` to one peer never checks its other peer and the
-connection wedges past the observation window. The nominal 30 s
-`runtime.fteproxy.relay.socket_timeout` cannot rescue it because the poll loop
-never issues a blocking `recv` that lasts long enough. Lever #1 above is the fix.
+## Possible improvements
 
-What is new in 0.4 is that the *other* stuck state, a connection closed before
-negotiation, is fixed: the server logs `peer closed before negotiation completed`
-and releases both workers.
+These changes are listed in order of expected benefit for the work involved.
 
----
+1. Reworking the relay's polling loop would take substantial work. It would
+   fix idle CPU use, a latency ripple and the hang when a link drops.
+   Tests confirmed the same problem as in 0.3. Removing
+   `time.sleep(throttle)` from `worker.run()`
+   slows the subprocess deployment by ~13x because the two workers compete
+   for the GIL. A simple switch to blocking `recv` lets the workers race during
+   in-band negotiation. First put negotiation on one thread, either in a
+   dedicated handshake phase or in one `selectors` loop per connection that
+   handles both directions.
+2. Carrying small messages in the sealed header would take a moderate amount
+   of work. A message of up to ~140 bytes fits in one 256-byte covertext.
+   For a 64 B interactive message, dropping the separate 92-byte body would
+   cut expansion from 5.4x to 4.0x. The CPU cost for one record would match
+   `format` mode.
+3. Switching the body to AES-GCM would roughly halve body CPU time
+   (*estimated*). HMAC-SHA256 runs at ~3 GB/s and AES-CTR at 16 GB/s.
+   The body takes under 10% of end-to-end time, too little to justify
+   changing the wire format today.
+4. Transforming every byte limits `format` mode throughput. The only way
+   to speed it up is a faster ranker, such as a C extension that releases
+   the GIL.
 
-## What did *not* turn out to be a problem
+<a name="resilience--link-dropped-mid-transfer"></a>
 
-- **Slow, high-latency or low-bandwidth links.** fteproxy matches raw TCP there.
-- **Server startup.** Building ciphers for all 46 formats takes ~23 ms cold.
-- **Random padding.** `os.urandom` for the seal pad is ~1 µs of an ~80 µs header.
-- **The 1 MiB body cap.** Never reached; records are bounded by the relay's read size.
-- **Cell/buffer size tuning.** As on 0.3, `network_io`'s `2**18` read size is the
-  right balance; larger buffers trade small-transfer latency for little bulk gain.
+## Resilience when a link drops mid-transfer
+
+As in 0.3, when a bidirectional application loses its link, the relay
+usually releases it within ~0.5 s. In a minority of runs, a worker blocked
+in `sendall` to one peer never checked the other peer. The connection
+stayed stuck past the observation window. The 30 s
+`runtime.fteproxy.relay.socket_timeout` doesn't help because the poll loop
+never blocks on `recv` long enough. Reworking the polling loop as described
+above would fix this.
+
+Version 0.4 fixed a separate hang. When a peer closes before negotiation,
+the server logs `peer closed before negotiation completed` and releases both
+workers.
+
+<a name="what-did-not-turn-out-to-be-a-problem"></a>
+
+## Other measurements
+
+- On slow, high-latency or low-bandwidth links, fteproxy matches raw TCP.
+- At cold startup, the server builds ciphers for all 46 formats in ~23 ms.
+- Generating the seal pad with `os.urandom` takes ~1 µs of the ~80 µs per header.
+- The relay's read size keeps records below the 1 MiB body cap.
+- As in 0.3, `network_io`'s `2**18` read size gives the best balance. Larger
+  buffers increase latency for small transfers with little gain in bulk throughput.

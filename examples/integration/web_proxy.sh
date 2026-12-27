@@ -1,5 +1,5 @@
 #!/bin/bash
-# Web Browsing Over FTE
+# Web browsing over FTE
 #
 # Use fteproxy to tunnel web traffic. This is useful when:
 # - You need to access blocked websites

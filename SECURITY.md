@@ -1,105 +1,109 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
-Security fixes are applied to the latest release line only. Please upgrade to a
-supported version before reporting an issue.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.4.x   | :white_check_mark: |
-| < 0.4   | :x:                |
+Only the latest release line (0.4.x) gets security fixes. If you're running
+a version earlier than 0.4, please upgrade before reporting an issue.
 
 ## Security model
 
-fteproxy 0.4 is built on libfte 0.4; read
+fteproxy 0.4 builds on libfte 0.4. Read
 [libfte's security model](https://github.com/kpdyer/libfte/blob/master/SECURITY.md)
-first. This section covers what fteproxy adds on top of it.
+first.
 
-- **Threat model.** Format-Transforming Encryption is designed to get past an
-  on-path observer that classifies traffic with protocol signatures (regular
-  expressions, DPI rules). The shared key protects the confidentiality and
-  integrity of the tunnelled bytes against that observer. fteproxy is not a
-  general-purpose VPN: it does not hide traffic volume or timing, and the
-  limitations below apply.
+Format-Transforming Encryption is designed to get past an on-path observer
+that classifies traffic using protocol signatures such as regular expressions
+and DPI rules. The shared key protects the confidentiality and integrity of
+the tunnelled bytes against that observer. fteproxy is not a general-purpose
+VPN. Traffic volume and timing remain visible.
 
-- **The key.** One 32-byte key, shared by both endpoints, every connection, and
-  both directions (`--key` or `--key-file`). Without one, fteproxy uses the
-  public constant in `fteproxy/conf.py` and prints a warning at startup; that
-  configuration gives no confidentiality or integrity against anyone who has
-  read the source. Rotate the key before the number of records sent under it
-  approaches 2^32 (every covertext and every hybrid body carries a fresh random
-  12-byte nonce; at 2^32 records the chance of a repeat is about 2^-33, and a
-  repeat exposes only the two colliding records' contents, never integrity).
+### Shared key
 
-- **Authentication and ordering.** Every formatted covertext is a libfte frame:
-  AES-128-CTR then HMAC-SHA256 (Encrypt-then-MAC, 128-bit tag). In `hybrid`
-  mode the raw record body uses the same construction under subkeys derived
-  from the shared key. Every record carries its position in its stream (sealed
-  inside the covertext and, in `hybrid` mode, bound into the body tag), so a
-  record that is reordered, replayed, or dropped within a connection fails
-  authentication and the stream stops.
+Both endpoints use one 32-byte key for every connection in both directions.
+Supply it with `--key` or `--key-file`. Otherwise fteproxy uses the public
+constant in `fteproxy/conf.py` and prints a warning at startup. Anyone who
+has read the source can read or forge traffic sent with that default key.
 
-- **Known limitation: cross-stream replay.** Because the key is static and shared
-  by all connections and both directions, a record captured from one stream is
-  still valid at the same position of another stream under the same key. An
-  active on-path attacker can replay a whole captured stream into a fresh
-  connection, or splice record *i* of stream A into stream B. Tunnelled
-  protocols with their own authentication (SSH, TLS) detect this themselves;
-  plaintext protocols do not. Closing this would need per-connection key
-  material in the negotiation (a protocol change); the shared key is a known
-  limitation of the 0.4 line, so tunnel protocols that authenticate themselves
-  where this matters.
+Rotate the key before you approach 2^32 records under it.
+Every covertext and every hybrid body carries a fresh random 12-byte nonce.
+At 2^32 records, the chance of a repeat is about 2^-33. A repeat exposes
+only the contents of the two colliding records. It never affects integrity.
 
-- **What an observer sees.** In `hybrid` mode (the default) only the first
-  `length` bytes of each record are in the target format; the rest of the
-  record is high-entropy ciphertext, and its length (the plaintext length plus
-  28 bytes) is visible. In `format` mode every byte on the wire is in the
-  target format. Sealed covertexts are always exactly `length` bytes and use
-  the format's whole rank space, so a short message neither shortens the
-  covertext nor leaves a run of the format's lowest character.
+### Authentication and ordering
 
-- **No protocol-version handshake.** The 0.4 wire format is not compatible with
-  0.3.x, and the record-layer mode must match on both endpoints. A mismatch is
-  a failed negotiation: the server logs a warning when the peer closes, and
-  the client sees a timeout. Nothing is sent in the clear in either case.
+Each formatted covertext is a libfte frame. libfte applies AES-128-CTR
+followed by HMAC-SHA256 (Encrypt-then-MAC, 128-bit tag). In `hybrid` mode
+the raw record body uses the same construction with subkeys derived from
+the shared key.
 
-- **Patterns and lengths are trusted input.** The server compiles only the
-  formats in its own definitions file; a client's negotiation cell can name one
-  of them but cannot supply a pattern. Never load a definitions file (`--release`)
-  from an untrusted source: as libfte documents, a hostile pattern can make DFA
-  construction take exponential time and memory.
+Each record's position in the stream is sealed inside the covertext.
+In `hybrid` mode the body tag also binds that position. Reordering, replaying
+or dropping a record within a connection causes authentication to fail and
+stops the stream.
 
-- **Negotiation cost.** For every new connection the server tries to decrypt
-  the first bytes as each known request format until one succeeds (the
-  configured `--upstream-format` first). A failed attempt is rejected before
-  the tag check when the bytes are not in the format, as in libfte; a full scan
-  over the built-in formats costs a few milliseconds of CPU.
+### Cross-stream replay
 
-## Reporting a Vulnerability
+The key is static across connections and directions. A captured record
+remains valid at the same position in another stream under the same key.
+An active on-path attacker can replay a whole captured stream into a fresh
+connection or splice record *i* of stream A into stream B.
 
-**Please do not report security vulnerabilities through public GitHub issues,
-pull requests, or discussions.**
+Protocols that authenticate their own traffic, such as SSH and TLS, detect
+this. Plaintext protocols do not. Fixing this limitation in the 0.4 line
+would require a protocol change to negotiate per-connection key material.
+Where replay matters, tunnel protocols that authenticate themselves.
 
-Instead, report them privately through GitHub's **private vulnerability
-reporting**:
+### What an observer sees
 
-1. Go to the repository's **[Security tab](https://github.com/kpdyer/fteproxy/security)**.
-2. Click **Report a vulnerability** to open a private advisory.
-3. Provide as much detail as you can, ideally including:
-   - a description of the vulnerability and its impact,
-   - the affected version(s),
-   - step-by-step reproduction instructions or a proof of concept,
-   - any suggested remediation.
+In `hybrid` mode (the default), only the first `length` bytes of each record
+match the target format. The rest is high-entropy ciphertext. The observer
+can see its length (the plaintext length plus 28 bytes). In `format` mode,
+every byte on the wire matches the target format.
 
-You can also open the report directly at:
-<https://github.com/kpdyer/fteproxy/security/advisories/new>
+Sealed covertexts are always exactly `length` bytes and use the format's
+whole rank space. A short message neither shortens the covertext nor leaves
+a run of the format's lowest character.
+
+### Version and mode mismatches
+
+There is no protocol-version handshake. The 0.4 wire format is incompatible
+with 0.3.x, and both endpoints must use the same record-layer mode. Either
+mismatch causes negotiation to fail. The server logs a warning when the peer
+closes, and the client times out. Neither side sends anything in the clear.
+
+### Trusted patterns and lengths
+
+The server compiles only the formats in its own definitions file. A client's
+negotiation cell can name one of them but cannot supply a pattern. Never load
+a definitions file (`--release`) from an untrusted source. As libfte documents,
+a hostile pattern can make DFA construction take exponential time and memory.
+
+### Negotiation cost
+
+For each new connection, the server tries to decrypt the first bytes using
+each known request format until one succeeds. It tries the configured
+`--upstream-format` first. As in libfte, if the bytes don't match the format,
+the attempt fails before the tag check. Scanning all the built-in formats
+takes a few milliseconds of CPU time.
+
+## Reporting a vulnerability
+
+Please report vulnerabilities privately. Keep them out of public GitHub
+issues, pull requests and discussions.
+
+Open <https://github.com/kpdyer/fteproxy/security/advisories/new> or
+go to the repository's [Security tab](https://github.com/kpdyer/fteproxy/security)
+and click **Report a vulnerability** to open a private advisory.
+
+Please include as much of this information as you can.
+
+- A description of the vulnerability and its impact
+- The affected versions
+- Step-by-step instructions to reproduce it or a proof of concept
+- Any fix you suggest
 
 ### What to expect
 
-- We aim to acknowledge new reports within **7 days**.
-- We will keep you informed of progress as we investigate and prepare a fix.
-- Once a fix is available, we will coordinate disclosure and credit you in the
-  advisory unless you prefer to remain anonymous.
-
-Thank you for helping keep fteproxy and its users safe.
+We aim to acknowledge new reports within 7 days. We'll keep you informed
+as we investigate and prepare a fix. Once a fix is available, we'll coordinate
+disclosure and credit you in the advisory unless you prefer to remain anonymous.

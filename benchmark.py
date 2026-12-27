@@ -1,41 +1,32 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-benchmark.py - Performance & resilience benchmark for the fteproxy relay system.
+Measure throughput, latency, setup time and resilience in the fteproxy relay.
 
-fteproxy tunnels a plaintext TCP stream through a Format-Transforming-Encryption
-(FTE) encoded channel:
+fteproxy tunnels a plaintext TCP stream through a channel encoded with
+Format-Transforming Encryption (FTE).
 
     [app] --plain--> [fteproxy client] ==FTE==> [fteproxy server] --plain--> [dest]
 
-This script spins up a real client+server pair (as subprocesses, exactly the way
-users run them), drives traffic through it, and measures:
+The benchmark starts a client and server as separate processes and measures
+bulk transfer rates for different payload sizes and directions, small-message
+round trips, and the time to negotiate each new connection. The resilience
+test drops the encoded link during a transfer.
 
-  * throughput   - bulk transfer rate for a range of payload sizes / directions
-  * latency      - small request/response round-trip time (interactive traffic)
-  * setup        - time to establish a new tunneled connection (FTE negotiation)
-  * resilience   - behaviour when the encoded link is torn down mid-transfer
+Each scenario can run through an in-process link shaper. A plain TCP relay
+with the same topology provides a baseline for measuring FTE overhead under
+the same network conditions.
 
-Every scenario can be run through an in-process "link shaper" that emulates a
-slow / high-latency / bandwidth-constrained link, and against a plain-TCP relay
-of identical topology so the *overhead of FTE itself* can be separated from the
-overhead of the network conditions.
+TCP handles packet loss, reordering and duplication before fteproxy sees the
+bytes. Retransmissions and head-of-line blocking increase latency and reduce
+goodput. The shaper models what the application sees with one-way delay,
+jitter, a bandwidth cap and optional disconnects. Dropping or reordering
+bytes in the established stream would corrupt it. For kernel-level packet
+loss and reordering, see `--help-netem`. This requires root and dnctl/dummynet
+on macOS or tc/netem on Linux.
 
-    A note on modelling unreliable networks
-    ----------------------------------------
-    fteproxy runs over TCP. Packet loss, reordering and duplication happen below
-    TCP and are *repaired* by TCP before fteproxy ever sees the bytes. What loss
-    and jitter actually look like to fteproxy is: extra latency (retransmits,
-    head-of-line blocking) and reduced goodput. The shaper therefore models the
-    network as {one-way delay, jitter, bandwidth cap} -- the effects that survive
-    to the application layer -- plus optional mid-stream disconnects for the
-    resilience tests. It deliberately does NOT drop or reorder bytes on the
-    established stream (that would corrupt it, which is not what a real network
-    does to a TCP flow). For true kernel-level loss/reorder see the note printed
-    by `--help-netem` (needs root + dnctl/dummynet on macOS, tc/netem on Linux).
-
-Stdlib only. Requires `fteproxy` (and its `fte` dependency) to be importable by
-the same interpreter that runs this script:  python3 benchmark.py
+Run `python3 benchmark.py` with an interpreter that can import `fteproxy`
+and its `fte` dependency. The benchmark otherwise uses the standard library.
 """
 
 import argparse
@@ -69,12 +60,11 @@ def free_port():
 
 
 def wait_listening(port, host='127.0.0.1', timeout=30.0):
-    """Block until *something* accepts a connection on host:port.
+    """Wait for a connection to host:port to succeed.
 
-    Note: the fteproxy relay eagerly opens a downstream connection for every
-    inbound TCP connection, including this probe. All destinations in this file
-    accept in a loop and discard idle/probe connections, so a probe never
-    starves a real connection.
+    The relay opens a downstream connection for each inbound connection,
+    including this probe. Destinations accept connections in a loop and
+    discard idle probes so a probe never blocks a real connection.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -222,21 +212,16 @@ class Shaper(threading.Thread):
         return max(0.0, d)
 
     def _pump(self, src, dst):
-        """Copy src->dst applying propagation delay + a bandwidth cap.
+        """Copy from `src` to `dst` with a propagation delay and bandwidth cap.
 
-        A single thread that both meters bandwidth AND sleeps for propagation
-        delay would stop draining `src` while it sleeps, collapsing the in-flight
-        window into stop-and-wait and starving throughput far below the cap. So
-        the two concerns are split:
+        A single thread sleeping for the propagation delay would stop
+        reading `src` and reduce throughput well below the cap. The reader
+        instead drains `src` as data arrives. For each MTU it schedules an
+        arrival time based on the time to send the bits at the capped rate,
+        the propagation delay and jitter.
 
-          reader  : drains `src` as fast as it arrives and stamps each MTU unit
-                    with a scheduled arrival time = wire-serialisation (the
-                    bandwidth cap, modelled as a virtual wire that can carry one
-                    bit at a time) + propagation delay (+jitter).
-          writer  : releases units to `dst` at their scheduled arrival time.
-
-        Units in the queue are the link's bytes "in flight", so bandwidth*delay
-        worth of data can be outstanding at once -- as on a real link.
+        The writer releases each unit to `dst` at its scheduled time.
+        The bytes in flight can fill the bandwidth-delay product.
         """
         import queue as _queue
         q = _queue.Queue(maxsize=4096)
@@ -280,9 +265,8 @@ class Shaper(threading.Thread):
                     if item is SENTINEL:
                         break
                     arrive, unit = item
-                    # sleep in slices so a mid-flight stop() (link drop) aborts
-                    # promptly and DISCARDS queued bytes, as a real link would --
-                    # rather than draining the backlog over the link's rate.
+                    # Sleep in short intervals so stop() can drop the link promptly
+                    # and discard queued bytes without draining the backlog.
                     while self._running:
                         remaining = arrive - time.perf_counter()
                         if remaining <= 0:
@@ -307,14 +291,13 @@ class Shaper(threading.Thread):
         wt.join()
 
     def stop(self):
-        """Stop accepting AND drop any established connections, so that stopping
-        the shaper faithfully emulates the link going away mid-transfer.
+        """Stop accepting connections and drop existing ones mid-transfer.
 
-        We only shutdown() the active sockets here (not close()): shutdown is
-        safe to call from this thread while the pump threads may be blocked in
-        recv/send on the same fd -- it unblocks them with a clean EOF, which
-        propagates to fteproxy as a normal close. The pump threads own the
-        close(). (close() from two threads races and can send a RST instead.)"""
+        Use shutdown() here to unblock any pump threads waiting in recv/send
+        on the same socket. They see EOF, which fteproxy handles as a normal
+        close. Only pump threads call close() because closing from two
+        threads can race and send a RST.
+        """
         self._running = False
         with contextlib.suppress(OSError):
             self.srv.close()
@@ -556,9 +539,10 @@ def workload_throughput(entry_port, nbytes, direction='echo', send_chunk=1 << 16
 
 
 def workload_latency(entry_port, count=50, msg_size=64, warmup=5):
-    """Reuse ONE connection; ping-pong a small message `count` times and record
-    per-round-trip latency. Isolates steady-state interactive latency (excludes
-    connection setup)."""
+    """Measure steady-state latency without connection setup.
+
+    Exchange a small message `count` times on one connection and record
+    each round-trip time."""
     app = socket.create_connection(('127.0.0.1', entry_port), timeout=30)
     app.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     app.settimeout(30)
@@ -623,18 +607,16 @@ def workload_setup(entry_port, dest_port, count=20):
 
 
 def workload_resilience(entry_port, tunnel, drop_after=0.5, observe_s=12.0):
-    """Start a bidirectional transfer, tear the encoded link down mid-flight, and
-    see how quickly the application side finds out. Only meaningful when the
-    tunnel has a shaper we can stop (which drops the link, discarding in-flight
-    bytes -- as a real link failure would).
+    """Measure how quickly the application notices a link drop during transfer.
 
-    A real client reads and writes concurrently, so we do too: one thread streams
-    the payload up, another drains the echo. We classify by how the app is freed:
+    This test needs a shaper that can discard bytes in flight when stopped.
+    One thread uploads the payload while another reads the echo.
 
-      prompt : the receive side saw EOF / reset in < `observe_s`  (good)
-      hung   : still blocked at the end of the observation window (bad -- see
-               PERFORMANCE.md: the relay's select+throttle poll never lets the
-               30 s socket timeout fire, so a stalled/half-open peer can wedge)
+    A "prompt" result means the reader saw EOF or a reset in less than
+    `observe_s`. A "hung" result means it was still blocked at the end of
+    that interval. The relay's select and throttle loop prevents the 30 s
+    socket timeout from firing for a stalled or half-open peer. See
+    PERFORMANCE.md.
     """
     if not getattr(tunnel, 'shaper', None):
         return {'ok': None, 'note': 'no shaper/link to interrupt'}

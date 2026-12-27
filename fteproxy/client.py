@@ -9,9 +9,9 @@ import fteproxy.relay
 class listener(fteproxy.relay.listener):
 
     def onNewOutgoingConnection(self, socket):
-        """On an outgoing data stream we wrap it with ``fteproxy.wrap_socket``, with
-        the languages specified in the ``runtime.state.upstream_language`` and
-        ``runtime.state.downstream_language`` configuration parameters.
+        """Wrap the outgoing socket with ``fteproxy.wrap_socket`` using the
+        ``runtime.state.upstream_language`` and ``runtime.state.downstream_language``
+        settings.
         """
 
         outgoing_language = fteproxy.conf.getValue(

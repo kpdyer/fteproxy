@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-System tests that spin up actual fteproxy client and server processes.
-
-These tests verify end-to-end functionality by:
-1. Starting a fteproxy server
-2. Starting a fteproxy client
-3. Sending data through the proxy chain
-4. Verifying data integrity
+Start fteproxy client and server processes, send data through the proxy
+chain and check that it arrives intact.
 """
 
 import sys
@@ -51,7 +46,6 @@ def wait_for_port(host, port, timeout=STARTUP_TIMEOUT):
 
 def get_fteproxy_cmd():
     """Get the command to run fteproxy."""
-    # Use module execution - the canonical way to run fteproxy
     return [sys.executable, '-m', 'fteproxy']
 
 
@@ -104,12 +98,11 @@ def _attempt_transfer(test_data, client_port=CLIENT_PORT, proxy_port=PROXY_PORT)
 
 
 def transfer_through_proxy(test_data, attempts=3, client_port=CLIENT_PORT, proxy_port=PROXY_PORT):
-    """End-to-end transfer with retries to absorb proxy startup races.
+    """Retry transfers if the proxy drops the first connection during startup.
 
-    A freshly started proxy chain occasionally drops the very first
-    connection while the FTE client/server handshake settles. Each attempt
-    uses a brand new connection, so a retry still exercises a real transfer;
-    the last attempt's bytes are returned for the caller to assert on.
+    The client and server may still be negotiating when the first connection
+    arrives. Each attempt transfers data over a fresh connection. Return
+    the bytes from the last attempt for the caller to check.
     """
     received_data = b''
     for attempt in range(attempts):
