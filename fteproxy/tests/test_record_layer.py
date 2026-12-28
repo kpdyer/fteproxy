@@ -346,3 +346,26 @@ def test_seal_fills_covertext_with_random_not_padding():
     for path in (fmt_path, hyb_path):
         assert len(path) > 100        # the path fills the covertext capacity
         assert len(set(path)) > 15    # random-looking, not a single-char run
+
+
+def test_aead_body_accepts_memoryview_and_rejects_bad_frames():
+    """_AEADBody.decrypt accepts bytes-like memoryview inputs and still rejects
+    tampered tags, wrong sequence numbers, and truncated frames."""
+    key = bytes(range(32))
+    body = fteproxy._make_body_cipher(key)
+    payload = b'hybrid body payload ' * 64
+    framed = body.encrypt(payload, seq=7)
+
+    assert body.decrypt(memoryview(framed), seq=7) == payload
+    assert body.decrypt(framed, seq=7) == payload
+
+    tampered = bytearray(framed)
+    tampered[-1] ^= 1
+    with pytest.raises(fteproxy.InvalidTag):
+        body.decrypt(memoryview(tampered), seq=7)
+
+    with pytest.raises(fteproxy.InvalidTag):
+        body.decrypt(memoryview(framed), seq=8)
+
+    with pytest.raises(fteproxy.InvalidTag):
+        body.decrypt(memoryview(b'short'), seq=7)
