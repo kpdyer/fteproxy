@@ -30,6 +30,11 @@ The FTE client and server encode traffic to look like random characters
 that match a regular expression. This makes it harder to recognize the
 connection as proxy traffic.
 
+Note that `demo.sh` uses the built-in public default key for loopback
+demonstration only because it passes neither `--key` nor `--key-file`. For
+real traffic, supply a shared secret on both endpoints using `--key-file`; see
+[Supplying the key from a file](../../README.md#supplying-the-key-from-a-file).
+
 ## Ports
 
 | Port | Purpose |

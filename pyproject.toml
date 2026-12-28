@@ -31,8 +31,8 @@ classifiers = [
 ]
 dependencies = [
     "fte>=0.4.0,<0.5.0",
-    # The hybrid record body (AES-CTR + HMAC-SHA256). libfte 0.4 needs >=42
-    # transitively, so that is the effective floor.
+    # The hybrid record body (AES-CTR + HMAC-SHA256). fteproxy declares >=42.0
+    # directly, while fte>=0.4.1 requires cryptography>=50.0.0 transitively.
     "cryptography>=42.0",
 ]
 

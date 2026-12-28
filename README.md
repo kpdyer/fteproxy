@@ -23,7 +23,8 @@ and discriminatory routing policies. fteproxy was presented at CCS 2013.
 
 - Python 3.10 or higher
 - [libfte](https://github.com/kpdyer/libfte) 0.4.x (`fte>=0.4.0,<0.5.0`) and
-  `cryptography>=42.0`, both installed automatically by `pip`. `cryptography`
+  `cryptography` (declared directly as `>=42.0`; `fte>=0.4.1` requires
+  `cryptography>=50.0.0`), both installed automatically by `pip`. `cryptography`
   is a compiled package. PyPI has wheels for every supported platform.
 
 ## Installation
@@ -146,7 +147,8 @@ and a wire format that's incompatible with 0.3.x. Negotiation fails if you
 pair a 0.3 client with a 0.4 server or vice versa. The server logs a warning
 and the client times out.
 
-- Install `fte>=0.4.0,<0.5.0` and `cryptography>=42.0`.
+- Install `fte>=0.4.0,<0.5.0` (`fteproxy` declares `cryptography>=42.0`
+  directly, while `fte>=0.4.1` requires `cryptography>=50.0.0`).
 - Generate a 32-byte key for libfte 0.4
   (`python3 -c "import secrets; print(secrets.token_hex(32))"`).
   Give both sides the same key. If you omit both `--key` and `--key-file`,
