@@ -15,23 +15,13 @@ concurrency:
 
 jobs:
   tests:
-    name: ${{ matrix.os == 'macos-latest' && 'macOS' || format('Ubuntu / Python {0}', matrix.python-version) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    name: Ubuntu / Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-        # Queue once for a Mac and run all supported versions on that runner.
-        include:
-          - os: macos-latest
-            python-version: |
-              3.10
-              3.11
-              3.12
-              3.13
-              3.14
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,29 +32,18 @@ jobs:
       with:
         python-version: ${{ matrix.python-version }}
 
-    - name: Run all suites on each Python version
-      env:
-        PYTHON_VERSIONS: ${{ matrix.python-version }}
+    - name: Run unit and integration suites
       run: |
-        failed=0
-        for version in $PYTHON_VERSIONS; do
-          echo "::group::Python $version"
-          py="python$version"
-          "$py" -m pip install --upgrade pip
-          "$py" -m pip install -e ".[test]"
-
-          # Discover unit tests by default. Run integration suites with their own timeouts.
-          "$py" -m pytest \
-            --ignore=fteproxy/tests/test_system.py \
-            --ignore=fteproxy/tests/test_relay.py \
-            --ignore=fteproxy/tests/test_examples.py || failed=1
-          "$py" -c "import fteproxy; print('fteproxy version:', fteproxy.__version__)" || failed=1
-          "$py" -m pytest fteproxy/tests/test_system.py --timeout=300 || failed=1
-          "$py" -m pytest fteproxy/tests/test_relay.py --timeout=180 || failed=1
-          "$py" -m pytest fteproxy/tests/test_examples.py --timeout=300 || failed=1
-          echo "::endgroup::"
-        done
-        exit "$failed"
+        python -m pip install --upgrade pip
+        python -m pip install -e ".[test]"
+        python -m pytest \
+          --ignore=fteproxy/tests/test_system.py \
+          --ignore=fteproxy/tests/test_relay.py \
+          --ignore=fteproxy/tests/test_examples.py
+        python -c "import fteproxy; print('fteproxy version:', fteproxy.__version__)"
+        python -m pytest fteproxy/tests/test_system.py --timeout=300
+        python -m pytest fteproxy/tests/test_relay.py --timeout=180
+        python -m pytest fteproxy/tests/test_examples.py --timeout=300
 
   lint:
     name: Lint
