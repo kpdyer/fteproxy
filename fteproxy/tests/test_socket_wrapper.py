@@ -167,3 +167,121 @@ class TestRecvEOF:
         wrapper = _wrap(fake)
         assert wrapper.recv(65536) == b'hello'
         assert wrapper.recv(65536) == b''
+
+
+class TestPreNegotiationAndClientSetup:
+    """Tests for bytearray pre-negotiation buffering, min-frame guard, and
+    single _init_encoders setup."""
+
+    def test_min_request_length_guard_skips_scan_until_threshold(self, monkeypatch):
+        calls = []
+        fake = FakeSocket([])
+        wrapper = fteproxy.wrap_socket(fake)
+        orig = wrapper._negotiation_manager.doServerSideNegotiation
+
+        def spy(data):
+            calls.append(len(data))
+            return orig(data)
+
+        monkeypatch.setattr(wrapper._negotiation_manager, 'doServerSideNegotiation', spy)
+        min_len = fteproxy._min_request_length()
+        assert min_len == 176
+
+        for _ in range(min_len - 1):
+            with pytest.raises(fteproxy.ChannelNotReadyException):
+                wrapper._processRecv(b'x')
+        assert calls == []
+        assert isinstance(wrapper._preNegotiationBuffer_incoming, bytearray)
+        assert len(wrapper._preNegotiationBuffer_incoming) == min_len - 1
+
+        with pytest.raises(fteproxy.ChannelNotReadyException):
+            wrapper._processRecv(b'x')
+        assert calls == [min_len]
+
+        # Direct _acceptNegotiation also short-circuits on undersized inputs.
+        with pytest.raises(fteproxy.NegotiationFailedException):
+            wrapper._negotiation_manager._acceptNegotiation(b'x')
+
+    def test_min_request_length_tracks_defs_release_switch(self, monkeypatch):
+        monkeypatch.setitem(fteproxy.conf.conf, 'fteproxy.defs.release', '20131224')
+        monkeypatch.setattr(fteproxy.defs, '_definitions', None)
+        assert fteproxy._min_request_length() == 256
+
+        monkeypatch.setitem(fteproxy.conf.conf, 'fteproxy.defs.release', '20260110')
+        monkeypatch.setattr(fteproxy.defs, '_definitions', None)
+        assert fteproxy._min_request_length() == 176
+
+    def test_fragmented_4k_chunks_buffer_without_low_cap(self):
+        wrapper = fteproxy.wrap_socket(FakeSocket([]))
+        chunk = b'z' * 4096
+        for _ in range(16):
+            with pytest.raises(fteproxy.ChannelNotReadyException):
+                wrapper._processRecv(chunk)
+        assert isinstance(wrapper._preNegotiationBuffer_incoming, bytearray)
+        assert len(wrapper._preNegotiationBuffer_incoming) == 16 * 4096
+
+    @pytest.mark.parametrize("lang", ["manual-http-request", "binary-request"])
+    def test_fragmented_valid_negotiation_completes_and_resets(self, monkeypatch, lang):
+        monkeypatch.setitem(fteproxy.conf.conf, 'runtime.state.upstream_language', lang)
+        monkeypatch.setitem(fteproxy.conf.conf, 'runtime.fteproxy.record_layer.mode', 'hybrid')
+        regex = fteproxy.defs.getRegex(lang)
+        length = fteproxy.defs.getLength(lang)
+        client = fteproxy.wrap_socket(FakeSocket([]), regex, length, regex, length)
+        neg = client._processSend()
+        assert client._encoder._seq == 0
+
+        server = fteproxy.wrap_socket(FakeSocket([]))
+        step = 137
+        for offset in range(0, len(neg), step):
+            piece = neg[offset:offset + step]
+            if offset + step < len(neg):
+                with pytest.raises(fteproxy.ChannelNotReadyException):
+                    server._processRecv(piece)
+            else:
+                assert server._processRecv(piece) == b''
+        assert server._negotiationComplete is True
+        assert isinstance(server._preNegotiationBuffer_incoming, bytearray)
+        assert len(server._preNegotiationBuffer_incoming) == 0
+
+        # Confirm seq stayed at 0 on the client encoder after negotiation.
+        client._encoder.push(b'ping')
+        server._decoder.push(client._encoder.pop())
+        assert server._decoder.pop() == b'ping'
+
+    def test_process_send_initializes_encoders_once(self, monkeypatch):
+        regex, length = _regex_length()
+        client = fteproxy.wrap_socket(FakeSocket([]), regex, length, regex, length)
+        init_calls = 0
+        orig_init = client._negotiation_manager._init_encoders
+        make_cell_encoders = []
+        orig_make_cell = client._negotiation_manager._makeNegotiationCell
+
+        def spy_init(*args, **kwargs):
+            nonlocal init_calls
+            init_calls += 1
+            return orig_init(*args, **kwargs)
+
+        def spy_make_cell(encoder):
+            make_cell_encoders.append(encoder)
+            return orig_make_cell(encoder)
+
+        monkeypatch.setattr(client._negotiation_manager, '_init_encoders', spy_init)
+        monkeypatch.setattr(client._negotiation_manager, '_makeNegotiationCell', spy_make_cell)
+
+        neg = client._processSend()
+        assert neg
+        assert init_calls == 1
+        assert make_cell_encoders == [client._encoder]
+        assert client._encoder._seq == 0
+
+    def test_negotiation_miss_logs_only_at_debug(self, monkeypatch, capsys):
+        monkeypatch.setitem(fteproxy.conf.conf, 'runtime.loglevel', 3)
+        nm = fteproxy.NegotiationManager(None, None)
+        with pytest.raises(fteproxy.NegotiationFailedException):
+            nm._acceptNegotiation(b'x' * 300)
+        assert capsys.readouterr().out == ''
+
+        monkeypatch.setitem(fteproxy.conf.conf, 'runtime.loglevel', 4)
+        with pytest.raises(fteproxy.NegotiationFailedException):
+            nm._acceptNegotiation(b'x' * 300)
+        assert 'DEBUG:' in capsys.readouterr().out
