@@ -6,6 +6,7 @@ A simple chat client that has a 10-round conversation with the server.
 All traffic is FTE-encoded to look like binary (0s and 1s) or letters (As and Bs).
 """
 
+import os
 import sys
 import socket
 import fteproxy
@@ -15,7 +16,7 @@ CLIENT_TO_SERVER = '^(0|1)+$'   # Client sends as binary
 SERVER_TO_CLIENT = '^(A|B)+$'   # Server sends as A/B letters
 
 HOST = '127.0.0.1'
-PORT = 50007
+PORT = int(os.environ.get("FTE_EXAMPLE_PORT", "50007"))
 
 # Client's messages for each round
 MESSAGES = [

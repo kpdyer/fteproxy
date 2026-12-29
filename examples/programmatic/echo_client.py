@@ -6,6 +6,7 @@ Connects to the FTE echo server and sends a message.
 The transmitted data looks like space-separated words to any observer.
 """
 
+import os
 import sys
 import socket
 import fteproxy
@@ -15,7 +16,7 @@ CLIENT_TO_SERVER = "^([a-z]+ )+[a-z]+$"
 SERVER_TO_CLIENT = "^([A-Z]+ )+[A-Z]+$"
 
 HOST = "127.0.0.1"
-PORT = 50007
+PORT = int(os.environ.get("FTE_EXAMPLE_PORT", "50007"))
 
 
 def main():
