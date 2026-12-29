@@ -80,31 +80,35 @@ class _AEADBody:
     max_framed_bytes = max_plaintext_bytes + _NONCE + _TAG
 
     def __init__(self, key):
-        self._enc_key = hashlib.sha256(key + b'fteproxy/record-layer/body/enc/v3').digest()[:16]
-        self._mac_key = hashlib.sha256(key + b'fteproxy/record-layer/body/mac/v3').digest()
+        enc_key = hashlib.sha256(key + b'fteproxy/record-layer/body/enc/v3').digest()[:16]
+        mac_key = hashlib.sha256(key + b'fteproxy/record-layer/body/mac/v3').digest()
+        self._aes = algorithms.AES(enc_key)
+        self._mac = hmac.new(mac_key, digestmod=hashlib.sha256)
 
     def _counter(self, nonce):
         return nonce + b'\x00' * (self._COUNTER - self._NONCE)
 
-    def _tag(self, seq, nonce, ciphertext):
-        return hmac.new(
-            self._mac_key, seq.to_bytes(8, 'big') + nonce + ciphertext, hashlib.sha256
-        ).digest()[:self._TAG]
+    def _tag(self, seq, *parts):
+        mac = self._mac.copy()
+        mac.update(seq.to_bytes(8, 'big'))
+        for part in parts:
+            mac.update(part)
+        return mac.digest()[:self._TAG]
 
     def encrypt(self, plaintext, seq):
         nonce = os.urandom(self._NONCE)
-        enc = Cipher(algorithms.AES(self._enc_key), modes.CTR(self._counter(nonce))).encryptor()
+        enc = Cipher(self._aes, modes.CTR(self._counter(nonce))).encryptor()
         ciphertext = enc.update(plaintext) + enc.finalize()
         return nonce + ciphertext + self._tag(seq, nonce, ciphertext)
 
     def decrypt(self, framed, seq):
-        nonce = framed[:self._NONCE]
-        tag = framed[-self._TAG:]
-        ciphertext = framed[self._NONCE:-self._TAG]
-        if not hmac.compare_digest(self._tag(seq, nonce, ciphertext), tag):
+        view = memoryview(framed)
+        tag = view[-self._TAG:]
+        if not hmac.compare_digest(self._tag(seq, view[:-self._TAG]), tag):
             raise InvalidTag()
-        dec = Cipher(algorithms.AES(self._enc_key), modes.CTR(self._counter(nonce))).decryptor()
-        return dec.update(ciphertext) + dec.finalize()
+        nonce = bytes(view[:self._NONCE])
+        dec = Cipher(self._aes, modes.CTR(self._counter(nonce))).decryptor()
+        return dec.update(view[self._NONCE:-self._TAG]) + dec.finalize()
 
 
 def _make_body_cipher(key):
