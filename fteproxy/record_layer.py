@@ -188,7 +188,7 @@ class Decoder:
         except fte.InvalidCovertextError as e:
             # A corrupt, wrong-format, or failed-MAC frame. The negotiation scan
             # relies on this to fall through to the next candidate format.
-            fteproxy.info("fteproxy.record_layer.InvalidCovertextError: "+str(e))
+            fteproxy.debug("fteproxy.record_layer.InvalidCovertextError: "+str(e))
             return None
         except fte.FTEError as e:
             fteproxy.warn("fteproxy.record_layer exception: "+str(e))

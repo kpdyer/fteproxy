@@ -99,10 +99,25 @@ class _AEADBody:
         nonce = os.urandom(self._NONCE)
         enc = Cipher(self._aes, modes.CTR(self._counter(nonce))).encryptor()
         ciphertext = enc.update(plaintext) + enc.finalize()
-        return nonce + ciphertext + self._tag(seq, nonce, ciphertext)
+        return b''.join((nonce, ciphertext, self._tag(seq, nonce, ciphertext)))
 
     def decrypt(self, framed, seq):
-        view = memoryview(framed)
+        if isinstance(framed, bytes):
+            view = memoryview(framed)
+        elif isinstance(framed, memoryview):
+            # Copy writable, non-contiguous, or non-byte views so MAC checks
+            # cannot hit BufferError, slice wrong widths, or race mutations.
+            if (
+                not framed.readonly
+                or not framed.c_contiguous
+                or framed.itemsize != 1
+                or framed.format != 'B'
+            ):
+                view = memoryview(framed.tobytes())
+            else:
+                view = framed
+        else:
+            view = memoryview(bytes(framed))
         tag = view[-self._TAG:]
         if not hmac.compare_digest(self._tag(seq, view[:-self._TAG]), tag):
             raise InvalidTag()
@@ -157,8 +172,41 @@ def warn(msg):
 
 
 def info(msg):
-    if fteproxy.conf.getValue('runtime.loglevel') in [3]:
+    if fteproxy.conf.getValue('runtime.loglevel') in [3, 4]:
         print('INFO:', msg)
+
+
+def debug(msg):
+    if fteproxy.conf.getValue('runtime.loglevel') >= 4:
+        print('DEBUG:', msg)
+
+
+_min_request_length_cache = None
+
+
+def _min_request_length(languages=None):
+    """Return the minimum request frame length for the active definitions."""
+    global _min_request_length_cache
+    if languages is None:
+        languages = fteproxy.defs.load_definitions()
+    release = fteproxy.conf.getValue('fteproxy.defs.release')
+    default_length = fteproxy.conf.getValue('fteproxy.default_length')
+    cached = _min_request_length_cache
+    if (
+        cached is not None
+        and cached[0] == release
+        and cached[1] is languages
+        and cached[2] == default_length
+    ):
+        return cached[3]
+    request_lengths = [
+        fteproxy.defs.getLength(lang)
+        for lang in languages
+        if not lang.endswith('response')
+    ]
+    min_len = min(request_lengths) if request_lengths else 0
+    _min_request_length_cache = (release, languages, default_length, min_len)
+    return min_len
 
 
 class NegotiateCell(object):
@@ -236,6 +284,8 @@ class NegotiationManager(object):
     def _acceptNegotiation(self, data):
 
         languages = fteproxy.defs.load_definitions()
+        if len(data) < _min_request_length(languages):
+            raise NegotiationFailedException()
 
         # Try the configured upstream language first. The server otherwise scans
         # request-languages in definition order and attempts a decode against
@@ -266,7 +316,7 @@ class NegotiationManager(object):
 
                 return [negotiate_cell, decoder._buffer]
             except Exception as e:
-                fteproxy.info('Failed to decode first message as '+incoming_language+': '+str(e))
+                fteproxy.debug('Failed to decode first message as '+incoming_language+': '+str(e))
 
         raise NegotiationFailedException()
 
@@ -334,12 +384,14 @@ class FTEHelper(object):
         retval = data
         if self._isServer and not self._negotiationComplete:
             try:
-                self._preNegotiationBuffer_incoming += data
+                self._preNegotiationBuffer_incoming.extend(data)
+                if len(self._preNegotiationBuffer_incoming) < _min_request_length():
+                    raise ChannelNotReadyException()
                 [encoder, decoder] = self._negotiation_manager.doServerSideNegotiation(
                     self._preNegotiationBuffer_incoming)
                 self._encoder = encoder
                 self._decoder = decoder
-                self._preNegotiationBuffer_incoming = b''
+                self._preNegotiationBuffer_incoming = bytearray()
                 self._negotiationComplete = True
                 retval = b''
             except Exception:
@@ -357,9 +409,11 @@ class FTEHelper(object):
                 self._incoming_length)
             self._encoder = encoder
             self._decoder = decoder
-            negotiation_cell = self._negotiation_manager.makeClientNegotiationCell(
-                self._outgoing_regex, self._outgoing_length,
-                self._incoming_regex, self._incoming_length)
+            negotiation_cell = self._negotiation_manager._makeNegotiationCell(
+                self._encoder)
+            # The server creates a fresh decoder at seq 0 after consuming the
+            # negotiation cell, so reset the reused encoder before data flows.
+            self._encoder._seq = 0
             retval = negotiation_cell
             self._negotiationComplete = True
         return retval
@@ -384,7 +438,7 @@ class _FTESocketWrapper(FTEHelper, object):
 
         self._negotiation_manager = NegotiationManager(K1, K2)
         self._incoming_buffer = b''
-        self._preNegotiationBuffer_incoming = b''
+        self._preNegotiationBuffer_incoming = bytearray()
 
         if negotiate:
             # Standard relay mode: client sends negotiation cell, server waits for it

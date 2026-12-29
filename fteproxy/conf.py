@@ -60,7 +60,7 @@ conf['general.pid_dir'] = tempfile.gettempdir()
 conf['runtime.mode'] = None
 
 
-"""Our loglevel = 0|1|2|3"""
+"""Our loglevel = 0|1|2|3|4"""
 conf['runtime.loglevel'] = 3
 
 

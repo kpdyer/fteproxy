@@ -369,3 +369,50 @@ def test_aead_body_accepts_memoryview_and_rejects_bad_frames():
 
     with pytest.raises(fteproxy.InvalidTag):
         body.decrypt(memoryview(b'short'), seq=7)
+
+
+def test_aead_body_normalizes_special_memoryviews_and_bytearray():
+    """_AEADBody.decrypt handles non-contiguous, non-byte-format, and writable
+    views without BufferError or element-width slicing mistakes."""
+    key = bytes(range(32))
+    body = fteproxy._make_body_cipher(key)
+    payload = b'0123456789abcdef' * 40  # even length for uint16 cast
+    framed = body.encrypt(payload, seq=3)
+
+    interleaved = bytearray(len(framed) * 2)
+    interleaved[0::2] = framed
+    non_contiguous = memoryview(bytes(interleaved))[::2]
+    assert not non_contiguous.c_contiguous
+    assert body.decrypt(non_contiguous, seq=3) == payload
+
+    uint16_view = memoryview(framed).cast('H')
+    assert uint16_view.itemsize == 2
+    assert body.decrypt(uint16_view, seq=3) == payload
+
+    writable = bytearray(framed)
+    writable_view = memoryview(writable)
+    assert not writable_view.readonly
+    assert body.decrypt(writable_view, seq=3) == payload
+    assert body.decrypt(writable, seq=3) == payload
+
+    # Flipping a byte between compare_digest and decrypt must not corrupt output.
+    original_compare = fteproxy.hmac.compare_digest
+
+    def mutating_compare(a, b):
+        matched = original_compare(a, b)
+        writable[12] ^= 0xFF
+        return matched
+
+    mutated = bytearray(framed)
+    writable = mutated
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(fteproxy.hmac, 'compare_digest', mutating_compare)
+        assert body.decrypt(memoryview(mutated), seq=3) == payload
+    finally:
+        mp.undo()
+
+    tampered = bytearray(framed)
+    tampered[-1] ^= 1
+    with pytest.raises(fteproxy.InvalidTag):
+        body.decrypt(memoryview(bytes(tampered)).cast('H'), seq=3)
