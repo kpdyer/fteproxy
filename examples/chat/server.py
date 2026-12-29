@@ -6,6 +6,7 @@ A simple chat server that has a 10-round conversation with the client.
 All traffic is FTE-encoded to look like binary (0s and 1s) or letters (As and Bs).
 """
 
+import os
 import sys
 import socket
 import fteproxy
@@ -15,7 +16,7 @@ CLIENT_TO_SERVER = '^(0|1)+$'   # Client sends as binary
 SERVER_TO_CLIENT = '^(A|B)+$'   # Server sends as A/B letters
 
 HOST = ''       # All interfaces
-PORT = 50007
+PORT = int(os.environ.get("FTE_EXAMPLE_PORT", "50007"))
 
 # Server's responses for each round
 RESPONSES = [
@@ -35,16 +36,18 @@ RESPONSES = [
 def main():
     print("FTE Chat Server")
     print("=" * 50)
-    print(f"Listening on port {PORT}")
-    print(f"Client->Server format: binary (0s and 1s)")
-    print(f"Server->Client format: letters (As and Bs)")
+    print("Client->Server format: binary (0s and 1s)")
+    print("Server->Client format: letters (As and Bs)")
     print("=" * 50)
     print()
 
+    raw_sock = None
+    sock = None
+    conn = None
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock = fteproxy.wrap_socket(sock,
+        raw_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        raw_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock = fteproxy.wrap_socket(raw_sock,
                                     outgoing_regex=SERVER_TO_CLIENT,
                                     outgoing_length=520,
                                     incoming_regex=CLIENT_TO_SERVER,
@@ -52,8 +55,10 @@ def main():
                                     negotiate=False)
         sock.bind((HOST, PORT))
         sock.listen(1)
+        bound_port = raw_sock.getsockname()[1]
 
-        print("Waiting for client...")
+        print(f"Listening on port {bound_port}", flush=True)
+        print("Waiting for client...", flush=True)
         conn, addr = sock.accept()
         print(f"Client connected from {addr}")
         print()
@@ -78,8 +83,6 @@ def main():
             print()
             rounds_completed += 1
 
-        conn.close()
-        sock.close()
         print("Chat ended.")
         
         if rounds_completed == 10:
@@ -92,6 +95,13 @@ def main():
     except Exception as e:
         print(f"[ERROR] {e}")
         return 1
+    finally:
+        if conn is not None:
+            conn.close()
+        if sock is not None:
+            sock.close()
+        elif raw_sock is not None:
+            raw_sock.close()
 
 
 if __name__ == "__main__":
