@@ -347,12 +347,16 @@ Pass `<name>-request` to `--upstream-format` for client-to-server traffic and
 
 The format fixes the size of each covertext in bytes (`length`). Most formats
 use 256 bytes. `binary` uses 1032, `ip-address` and `timestamp` use 312, and
-the other structured formats use between 176 and 232.
+the other structured formats use between 176 and 232. `manual-http` (the
+default) and `dummy` omit `length` in the JSON and default to 256 bytes via
+`fteproxy.default_length` (`manual-http-request` carries 150 plaintext bytes,
+`manual-http-response` carries 192, and `dummy-*` carries 227).
 
 | Format | Output | Example |
 |--------|------------------|---------|
 | `lowercase` | Random letters | `xkwqprmstyz` |
 | `uppercase` | CAPITAL LETTERS | `XKWQPRMSTYZ` |
+| `alphanumeric` | Letters and digits (`256` B) | `a7B2kQ9mX1` |
 | `words` | English-like text | `hello world foo` |
 | `sentences` | Sentences with periods | `Hello world.` |
 | `digits` | Numbers | `8675309420` |
@@ -360,15 +364,19 @@ the other structured formats use between 176 and 232.
 | `base64` | Base64 characters | `SGVsbG8gV29ybGQ` |
 | `binary` | Binary (0s and 1s) | `01101000011001` |
 | `csv` | Comma-separated | `foo,bar,baz` |
+| `key-value` | Key/value pair (`176` B) | `foo=Bar123` |
 | `ip-address` | IP addresses | `192.168.1.1` |
+| `timestamp` | Colon-separated digits (`312` B) | `12:34:56` |
 | `domain` | Domain names | `example.com` |
 | `email-simple` | Email addresses | `user@host.com` |
 | `url-path` | URL paths | `/api/v1/users` |
 | `http-simple` | HTTP requests | `GET /page HTTP/1.1` |
+| `manual-http` | Default HTTP request/response (default `256` B; 150/192 B plaintext) | `GET /path HTTP/1.1` |
 | `ssh` | SSH banners | `SSH-2.0-OpenSSH` |
 | `smtp` | SMTP commands | `EHLO mail.com` |
 | `ftp` | FTP responses | `220 ftp.com ready` |
 | `tls-sni` | TLS SNI style | `www.example.com` |
+| `dummy` | Arbitrary bytes matching `^.+$` (default `256` B; 227 B plaintext) | `any bytes` |
 
 ## Use cases
 

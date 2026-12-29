@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the preferred citation below."
+title: "fteproxy"
+repository-code: "https://github.com/kpdyer/fteproxy"
+url: "https://github.com/kpdyer/fteproxy"
+license: MIT
+authors:
+  - family-names: "Dyer"
+    given-names: "Kevin P."
+  - family-names: "Coull"
+    given-names: "Scott E."
+  - family-names: "Ristenpart"
+    given-names: "Thomas"
+  - family-names: "Shrimpton"
+    given-names: "Thomas"
+preferred-citation:
+  type: conference-paper
+  authors:
+    - family-names: "Dyer"
+      given-names: "Kevin P."
+    - family-names: "Coull"
+      given-names: "Scott E."
+    - family-names: "Ristenpart"
+      given-names: "Thomas"
+    - family-names: "Shrimpton"
+      given-names: "Thomas"
+  title: "Protocol Misidentification Made Easy with Format-Transforming Encryption"
+  collection-title: "Proceedings of the 20th ACM SIGSAC Conference on Computer and Communications Security (CCS '13)"
+  year: 2013
+  month: 11
+  start: 61
+  end: 72
+  publisher:
+    name: "ACM"
+  doi: "10.1145/2508859.2516657"
